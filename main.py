@@ -1,7 +1,29 @@
 
-from fastapi import FastAPI, UploadFile, File, HTTPException
-import pymupdf
+import os
 
+import pymupdf
+from dotenv import load_dotenv
+from fastapi import FastAPI, UploadFile, File, HTTPException
+from google import genai
+from pydantic import BaseModel
+
+
+# Load environment variables
+load_dotenv()
+
+# Read Gemini API key
+api_key = os.getenv("GEMINI_API_KEY")
+
+if not api_key:
+    raise ValueError(
+        "GEMINI_API_KEY is missing. Please check your .env file."
+    )
+
+# Initialize Gemini client
+client = genai.Client(api_key=api_key)
+
+
+# Initialize FastAPI
 app = FastAPI(
     title="AI Career Intelligence Agent",
     description="AI-powered career analysis platform",
@@ -9,6 +31,12 @@ app = FastAPI(
 )
 
 
+# AI request model
+class AIRequest(BaseModel):
+    question: str
+
+
+# Home endpoint
 @app.get("/")
 def home():
     return {
@@ -16,6 +44,7 @@ def home():
     }
 
 
+# Health check endpoint
 @app.get("/health")
 def health_check():
     return {
@@ -23,17 +52,16 @@ def health_check():
     }
 
 
+# Resume upload and PDF text extraction
 @app.post("/upload-resume")
 async def upload_resume(file: UploadFile = File(...)):
 
-    # 1. Validate file extension
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(
             status_code=400,
             detail="Please upload a PDF file."
         )
 
-    # 2. Read uploaded file
     contents = await file.read()
 
     if not contents:
@@ -42,7 +70,6 @@ async def upload_resume(file: UploadFile = File(...)):
             detail="The uploaded file is empty."
         )
 
-    # 3. Validate PDF signature
     if not contents.startswith(b"%PDF-"):
         raise HTTPException(
             status_code=400,
@@ -50,13 +77,11 @@ async def upload_resume(file: UploadFile = File(...)):
         )
 
     try:
-        # 4. Open PDF from memory
         pdf = pymupdf.open(
             stream=contents,
             filetype="pdf"
         )
 
-        # 5. Extract text from all pages
         extracted_text = ""
 
         for page in pdf:
@@ -65,7 +90,6 @@ async def upload_resume(file: UploadFile = File(...)):
         total_pages = len(pdf)
         pdf.close()
 
-        # 6. Return extracted information
         return {
             "filename": file.filename,
             "total_pages": total_pages,
@@ -73,7 +97,9 @@ async def upload_resume(file: UploadFile = File(...)):
             "message": "Resume uploaded and processed successfully."
         }
 
-    except Exception:
+    except Exception as e:
+        print("PDF processing error:", repr(e))
+
         raise HTTPException(
             status_code=400,
             detail="Unable to read the PDF. Please upload a valid PDF."
@@ -81,3 +107,31 @@ async def upload_resume(file: UploadFile = File(...)):
 
     finally:
         await file.close()
+
+
+# Ask Gemini AI
+@app.post("/ask-ai")
+def ask_ai(request: AIRequest):
+
+    try:
+        print("1. Sending request to Gemini...")
+
+        response = client.models.generate_content(
+            model="gemini-3.5-flash-lite",
+            contents=request.question
+        )
+
+        print("2. Gemini response received!")
+
+        return {
+            "question": request.question,
+            "answer": response.text
+        }
+
+    except Exception as e:
+        print("Gemini error:", repr(e))
+
+        raise HTTPException(
+            status_code=500,
+            detail=str(e)
+        )
