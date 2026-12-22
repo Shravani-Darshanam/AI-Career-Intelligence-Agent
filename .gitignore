@@ -13,3 +13,19 @@ __pycache__/
 # IDE settings
 .vscode/
 .idea/
+
+# RAG database
+chroma_db/
+
+# Python virtual environments
+venv/
+rag-venv/
+.venv/
+
+# Environment variables
+.env
+.env.*
+
+# Python cache
+__pycache__/
+*.py[cod]
