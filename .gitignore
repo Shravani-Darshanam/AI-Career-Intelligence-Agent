@@ -34,3 +34,29 @@ __pycache__/
 # SQLite conversation memory
 *.sqlite
 *.db
+
+
+
+# Python virtual environments
+venv/
+rag-venv/
+.venv/
+
+# Environment variables and API keys
+.env
+.env.*
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# IDE settings
+.vscode/
+.idea/
+
+# RAG vector database
+chroma_db/
+
+# SQLite databases and temporary files
+*.sqlite*
+*.db*

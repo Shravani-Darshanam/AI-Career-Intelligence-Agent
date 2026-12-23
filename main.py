@@ -6,19 +6,20 @@ import pymupdf
 from dotenv import load_dotenv
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from google import genai
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+from langchain_core.messages import HumanMessage
 
 from chunking import split_text
 from vector_store import add_documents
 from rag_pipeline import answer_with_context
 from job_analysis import analyze_job_description
 from skill_gap import analyze_skill_gap
+from agent import career_graph, memory
 
 
 # Load environment variables
 load_dotenv()
 
-# Read Gemini API key
 api_key = os.getenv("GEMINI_API_KEY")
 
 if not api_key:
@@ -26,7 +27,6 @@ if not api_key:
         "GEMINI_API_KEY is missing. Please check your .env file."
     )
 
-# Initialize Gemini client
 client = genai.Client(api_key=api_key)
 
 
@@ -34,18 +34,26 @@ client = genai.Client(api_key=api_key)
 app = FastAPI(
     title="AI Career Intelligence Agent",
     description="AI-powered career analysis platform",
-    version="1.0.0"
+    version="1.2.0"
 )
 
 
 # ---------------- REQUEST MODELS ----------------
 
+PLACEHOLDER_VALUES = {
+    "string",
+    "null",
+    "none",
+    "undefined"
+}
+
+
 class AIRequest(BaseModel):
-    question: str
+    question: str = Field(min_length=1, max_length=5000)
 
 
 class JobDescriptionRequest(BaseModel):
-    job_description: str
+    job_description: str = Field(min_length=1, max_length=15000)
 
 
 class SkillGapRequest(BaseModel):
@@ -57,6 +65,93 @@ class ResumeQuestionRequest(BaseModel):
     user_id: str = Field(min_length=1, max_length=100)
     document_id: str = Field(min_length=1, max_length=100)
     question: str = Field(min_length=1, max_length=5000)
+
+
+class ConversationMessageRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=5000)
+
+    user_id: str | None = Field(default=None, max_length=100)
+    document_id: str | None = Field(default=None, max_length=100)
+    job_description: str | None = Field(default=None, max_length=15000)
+    resume_text: str | None = Field(default=None, max_length=20000)
+
+    @field_validator("question")
+    @classmethod
+    def validate_question(cls, value):
+        value = value.strip()
+
+        if not value:
+            raise ValueError("Question cannot be empty.")
+
+        if value.casefold() in PLACEHOLDER_VALUES:
+            raise ValueError("Please provide a real question.")
+
+        return value
+
+    @field_validator(
+        "user_id",
+        "document_id",
+        "job_description",
+        "resume_text"
+    )
+    @classmethod
+    def validate_optional_context(cls, value):
+        if value is None:
+            return None
+
+        value = value.strip()
+
+        if not value:
+            raise ValueError(
+                "Optional context fields cannot contain empty strings."
+            )
+
+        if value.casefold() in PLACEHOLDER_VALUES:
+            raise ValueError(
+                "Please provide valid context instead of a placeholder."
+            )
+
+        return value
+
+
+# ---------------- CONVERSATION HELPERS ----------------
+
+def get_thread_config(thread_id: str):
+    return {
+        "configurable": {
+            "thread_id": thread_id
+        }
+    }
+
+
+def get_conversation_state(thread_id: str):
+    config = get_thread_config(thread_id)
+    state = career_graph.get_state(config)
+
+    if not state.values:
+        raise HTTPException(
+            status_code=404,
+            detail="Conversation not found."
+        )
+
+    return state
+
+
+def serialize_messages(messages):
+    return [
+        {
+            "role": message.type,
+            "content": message.content
+        }
+        for message in messages
+    ]
+
+
+def is_placeholder(value):
+    if not isinstance(value, str):
+        return False
+
+    return value.strip().casefold() in PLACEHOLDER_VALUES
 
 
 # ---------------- HOME ENDPOINT ----------------
@@ -75,6 +170,188 @@ def health_check():
     return {
         "status": "healthy"
     }
+
+
+# ---------------- CREATE CONVERSATION ----------------
+
+@app.post("/conversations", status_code=201)
+def create_conversation():
+
+    thread_id = uuid.uuid4().hex
+
+    return {
+        "thread_id": thread_id,
+        "message": (
+            "Conversation created successfully. "
+            "Send your first message to save it."
+        )
+    }
+
+
+# ---------------- SEND MESSAGE TO CONVERSATION ----------------
+
+@app.post("/conversations/{thread_id}/messages")
+def send_conversation_message(
+    thread_id: str,
+    request: ConversationMessageRequest
+):
+
+    question = request.question
+
+    config = get_thread_config(thread_id)
+
+    try:
+        # Read existing conversation state.
+        existing_state = career_graph.get_state(config)
+        existing_values = existing_state.values or {}
+
+        graph_input = {
+            "question": question,
+            "messages": [
+                HumanMessage(content=question)
+            ]
+        }
+
+        optional_fields = [
+            "user_id",
+            "document_id",
+            "job_description",
+            "resume_text"
+        ]
+
+        for field in optional_fields:
+
+            new_value = getattr(request, field)
+
+            if new_value is not None:
+                # Use newly supplied context.
+                graph_input[field] = new_value
+
+            else:
+                # Preserve valid context from earlier messages.
+                previous_value = existing_values.get(field, "")
+
+                # Remove stale Swagger placeholder values.
+                if is_placeholder(previous_value):
+                    previous_value = ""
+
+                graph_input[field] = previous_value
+
+        result = career_graph.invoke(
+            graph_input,
+            config=config
+        )
+
+        return {
+            "thread_id": thread_id,
+            "question": question,
+            "answer": result["response"],
+            "message": "Message processed successfully."
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception as e:
+        print("Conversation error:", repr(e))
+
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to process conversation message."
+        )
+
+
+# ---------------- LIST CONVERSATIONS ----------------
+
+@app.get("/conversations")
+def list_conversations():
+
+    try:
+        checkpoints = memory.list(None)
+
+        thread_ids = set()
+
+        for checkpoint in checkpoints:
+
+            configurable = (
+                checkpoint.config.get("configurable", {})
+            )
+
+            thread_id = configurable.get("thread_id")
+
+            if thread_id:
+                thread_ids.add(thread_id)
+
+        conversations = []
+
+        for thread_id in thread_ids:
+
+            state = career_graph.get_state(
+                get_thread_config(thread_id)
+            )
+
+            messages = state.values.get("messages", [])
+
+            conversations.append({
+                "thread_id": thread_id,
+                "message_count": len(messages),
+                "last_message": (
+                    messages[-1].content if messages else None
+                )
+            })
+
+        return {
+            "total_conversations": len(conversations),
+            "conversations": conversations
+        }
+
+    except Exception as e:
+        print("Conversation listing error:", repr(e))
+
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to retrieve conversations."
+        )
+
+
+# ---------------- GET CONVERSATION HISTORY ----------------
+
+@app.get("/conversations/{thread_id}")
+def get_conversation_history(thread_id: str):
+
+    state = get_conversation_state(thread_id)
+
+    messages = state.values.get("messages", [])
+
+    return {
+        "thread_id": thread_id,
+        "message_count": len(messages),
+        "messages": serialize_messages(messages)
+    }
+
+
+# ---------------- DELETE CONVERSATION ----------------
+
+@app.delete("/conversations/{thread_id}")
+def delete_conversation(thread_id: str):
+
+    get_conversation_state(thread_id)
+
+    try:
+        memory.delete_thread(thread_id)
+
+        return {
+            "thread_id": thread_id,
+            "message": "Conversation deleted successfully."
+        }
+
+    except Exception as e:
+        print("Conversation deletion error:", repr(e))
+
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to delete conversation."
+        )
 
 
 # ---------------- RESUME UPLOAD ----------------
@@ -424,12 +701,6 @@ def analyze_job(request: JobDescriptionRequest):
         raise HTTPException(
             status_code=400,
             detail="Job description cannot be empty."
-        )
-
-    if len(job_description) > 15000:
-        raise HTTPException(
-            status_code=400,
-            detail="Job description cannot exceed 15000 characters."
         )
 
     try:
