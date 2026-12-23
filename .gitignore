@@ -28,4 +28,9 @@ rag-venv/
 
 # Python cache
 __pycache__/
-*.py[cod]
+*.py[cod]git status
+
+
+# SQLite conversation memory
+*.sqlite
+*.db

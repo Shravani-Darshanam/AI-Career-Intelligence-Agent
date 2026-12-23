@@ -1,11 +1,12 @@
 
 import os
+import sqlite3
 from typing import TypedDict, Literal, Annotated
 
 from dotenv import load_dotenv
 from google import genai
 from langgraph.graph import StateGraph, START, END
-from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph.message import add_messages
 from langchain_core.messages import AnyMessage, HumanMessage, AIMessage
 
@@ -257,15 +258,22 @@ graph_builder.add_edge("skill_gap_assistant", END)
 graph_builder.add_edge("career_assistant", END)
 
 
-# 10. Add conversation checkpointing
-memory = InMemorySaver()
+# 10. Add persistent SQLite conversation memory
+
+# This database file is created automatically if it doesn't exist.
+sqlite_connection = sqlite3.connect(
+    "career_memory.sqlite",
+    check_same_thread=False
+)
+
+memory = SqliteSaver(sqlite_connection)
 
 career_graph = graph_builder.compile(
     checkpointer=memory
 )
 
 
-# 11. Test conversational memory
+# 11. Test persistent conversational memory
 if __name__ == "__main__":
 
     thread_config = {
@@ -313,3 +321,5 @@ if __name__ == "__main__":
 
     print("\nSAVED CONVERSATION MESSAGE COUNT:")
     print(len(saved_state.values["messages"]))
+
+    print("\nSQLite database: career_memory.sqlite")
