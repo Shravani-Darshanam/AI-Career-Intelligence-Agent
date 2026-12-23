@@ -1,4 +1,5 @@
 
+import logging
 import os
 import uuid
 
@@ -29,6 +30,15 @@ from database import (
     list_user_conversations,
     delete_conversation_record,
 )
+
+
+# Configure application logging
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+)
+
+logger = logging.getLogger(__name__)
 
 
 # Load environment variables
@@ -287,8 +297,8 @@ def send_conversation_message(
     except HTTPException:
         raise
 
-    except Exception as e:
-        print("Conversation error:", repr(e))
+    except Exception:
+        logger.exception("Conversation error")
 
         raise HTTPException(
             status_code=500,
@@ -334,8 +344,8 @@ def list_conversations(
             "conversations": conversations
         }
 
-    except Exception as e:
-        print("Conversation listing error:", repr(e))
+    except Exception:
+        logger.exception("Conversation listing error")
 
         raise HTTPException(
             status_code=500,
@@ -386,8 +396,8 @@ def delete_conversation(
             "message": "Conversation deleted successfully."
         }
 
-    except Exception as e:
-        print("Conversation deletion error:", repr(e))
+    except Exception:
+        logger.exception("Conversation deletion error")
 
         raise HTTPException(
             status_code=500,
@@ -521,8 +531,8 @@ async def index_resume(
     except HTTPException:
         raise
 
-    except Exception as e:
-        print("Resume indexing error:", repr(e))
+    except Exception:
+        logger.exception("Resume indexing error")
 
         raise HTTPException(
             status_code=500,
@@ -562,8 +572,8 @@ def ask_resume(
             "answer": answer
         }
 
-    except Exception as e:
-        print("Resume question error:", repr(e))
+    except Exception:
+        logger.exception("Resume question error")
 
         raise HTTPException(
             status_code=500,
@@ -604,8 +614,8 @@ def ask_ai(
     except HTTPException:
         raise
 
-    except Exception as e:
-        print("Gemini error:", repr(e))
+    except Exception:
+        logger.exception("Gemini error")
 
         raise HTTPException(
             status_code=500,
@@ -700,8 +710,8 @@ async def analyze_resume(
     except HTTPException:
         raise
 
-    except Exception as e:
-        print("Resume analysis error:", repr(e))
+    except Exception:
+        logger.exception("Resume analysis error")
 
         raise HTTPException(
             status_code=500,
@@ -744,8 +754,8 @@ def analyze_job(
             detail=str(e)
         )
 
-    except Exception as e:
-        print("Job analysis error:", repr(e))
+    except Exception:
+        logger.exception("Job analysis error")
 
         raise HTTPException(
             status_code=500,
@@ -792,8 +802,8 @@ def analyze_skill_gap_endpoint(
             detail=str(e)
         )
 
-    except Exception as e:
-        print("Skill gap analysis error:", repr(e))
+    except Exception:
+        logger.exception("Skill gap analysis error")
 
         raise HTTPException(
             status_code=500,
