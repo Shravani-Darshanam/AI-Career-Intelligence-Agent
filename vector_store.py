@@ -5,7 +5,7 @@ from chunking import split_text
 from embeddings import generate_embedding
 
 
-# 1. Connect to persistent ChromaDB
+# Connect to persistent ChromaDB
 client = chromadb.PersistentClient(path="./chroma_db")
 
 collection = client.get_or_create_collection(
@@ -14,19 +14,24 @@ collection = client.get_or_create_collection(
 )
 
 
-# 2. Store document chunks and embeddings
-def add_documents(chunks: list[str], document_id: str = "resume"):
-    if not chunks:
-        raise ValueError("No document chunks provided.")
+def add_documents(chunks: list[str], document_id: str):
+    """Store chunks belonging to one specific document."""
+
+    if not document_id or not document_id.strip():
+        raise ValueError("Document ID cannot be empty.")
+
+    valid_chunks = [
+        chunk for chunk in chunks if chunk and chunk.strip()
+    ]
+
+    if not valid_chunks:
+        raise ValueError("No valid document chunks provided.")
 
     ids = []
     embeddings = []
     metadatas = []
 
-    for index, chunk in enumerate(chunks):
-        if not chunk.strip():
-            continue
-
+    for index, chunk in enumerate(valid_chunks):
         ids.append(f"{document_id}_{index}")
         embeddings.append(generate_embedding(chunk))
         metadatas.append({
@@ -34,34 +39,53 @@ def add_documents(chunks: list[str], document_id: str = "resume"):
             "chunk_index": index
         })
 
-    if not ids:
-        raise ValueError("All document chunks were empty.")
+    # Replace previous chunks if this document is indexed again.
+    collection.delete(
+        where={"document_id": document_id}
+    )
 
     collection.upsert(
         ids=ids,
         embeddings=embeddings,
-        documents=[chunk for chunk in chunks if chunk.strip()],
+        documents=valid_chunks,
         metadatas=metadatas
     )
 
-    print(f"Successfully stored {len(ids)} chunks.")
+    return len(ids)
 
 
-# 3. Search for relevant document chunks
-def search_documents(question: str, n_results: int = 3):
+def search_documents(
+    question: str,
+    document_id: str,
+    n_results: int = 3
+):
+    """Retrieve relevant chunks from one specific document."""
+
     if not question or not question.strip():
         raise ValueError("Search question cannot be empty.")
 
-    total_documents = collection.count()
+    if not document_id or not document_id.strip():
+        raise ValueError("Document ID cannot be empty.")
 
-    if total_documents == 0:
+    if n_results < 1:
+        raise ValueError("n_results must be at least 1.")
+
+    # Count only chunks belonging to this document.
+    matching_records = collection.get(
+        where={"document_id": document_id}
+    )
+
+    matching_count = len(matching_records["ids"])
+
+    if matching_count == 0:
         return []
 
     query_embedding = generate_embedding(question)
 
     results = collection.query(
         query_embeddings=[query_embedding],
-        n_results=min(n_results, total_documents),
+        n_results=min(n_results, matching_count),
+        where={"document_id": document_id},
         include=["documents", "metadatas", "distances"]
     )
 
@@ -77,7 +101,6 @@ def search_documents(question: str, n_results: int = 3):
     return retrieved_documents
 
 
-# 4. Test the vector database
 if __name__ == "__main__":
 
     sample_resume = """
@@ -96,17 +119,25 @@ if __name__ == "__main__":
 
     print("\n--- Storing Document ---")
 
-    add_documents(chunks, document_id="sample_resume")
+    count = add_documents(
+        chunks,
+        document_id="sample_resume"
+    )
+
+    print("Stored chunks:", count)
 
     print("\n--- Searching Document ---")
 
     question = "Which backend technologies does this candidate know?"
 
-    results = search_documents(question)
+    results = search_documents(
+        question,
+        document_id="sample_resume"
+    )
 
     for index, result in enumerate(results, start=1):
         print(f"\nResult {index}")
         print("Text:", result["text"])
         print("Distance:", result["distance"])
 
-    print("\nRAG vector storage and retrieval test completed!")
+    print("\nVector storage and retrieval test completed!")

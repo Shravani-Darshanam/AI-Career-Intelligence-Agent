@@ -1,11 +1,16 @@
 
 import os
+import uuid
 
 import pymupdf
 from dotenv import load_dotenv
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from google import genai
 from pydantic import BaseModel, Field
+
+from chunking import split_text
+from vector_store import add_documents
+from rag_pipeline import answer_with_context
 
 
 # Load environment variables
@@ -44,6 +49,11 @@ class JobDescriptionRequest(BaseModel):
 class SkillGapRequest(BaseModel):
     resume_text: str = Field(min_length=1, max_length=20000)
     job_description: str = Field(min_length=1, max_length=15000)
+
+
+class ResumeQuestionRequest(BaseModel):
+    document_id: str = Field(min_length=1)
+    question: str = Field(min_length=1, max_length=5000)
 
 
 # ---------------- HOME ENDPOINT ----------------
@@ -112,6 +122,133 @@ async def upload_resume(file: UploadFile = File(...)):
 
     finally:
         await file.close()
+
+
+# ---------------- RAG: INDEX RESUME ----------------
+
+@app.post("/index-resume")
+async def index_resume(file: UploadFile = File(...)):
+
+    if not file.filename or not file.filename.lower().endswith(".pdf"):
+        raise HTTPException(
+            status_code=400,
+            detail="Please upload a PDF file."
+        )
+
+    contents = await file.read()
+    pdf = None
+
+    try:
+        if not contents:
+            raise HTTPException(
+                status_code=400,
+                detail="The uploaded file is empty."
+            )
+
+        if not contents.startswith(b"%PDF-"):
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid PDF file."
+            )
+
+        pdf = pymupdf.open(
+            stream=contents,
+            filetype="pdf"
+        )
+
+        extracted_text = "\n".join(
+            page.get_text() for page in pdf
+        ).strip()
+
+        if not extracted_text:
+            raise HTTPException(
+                status_code=400,
+                detail="No readable text found in the PDF."
+            )
+
+        # Step 1: Split resume text into chunks.
+        chunks = split_text(extracted_text)
+
+        if not chunks:
+            raise HTTPException(
+                status_code=400,
+                detail="Unable to create chunks from the resume."
+            )
+
+        # Step 2: Generate a unique ID for this resume.
+        document_id = uuid.uuid4().hex
+
+        # Step 3: Generate embeddings and store chunks.
+        chunks_indexed = add_documents(
+            chunks,
+            document_id=document_id
+        )
+
+        return {
+            "document_id": document_id,
+            "filename": file.filename,
+            "total_pages": len(pdf),
+            "chunks_indexed": chunks_indexed,
+            "message": "Resume indexed successfully in the vector database."
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception as e:
+        print("Resume indexing error:", repr(e))
+
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to index the resume."
+        )
+
+    finally:
+        if pdf is not None:
+            pdf.close()
+
+        await file.close()
+
+
+# ---------------- RAG: ASK QUESTIONS ABOUT RESUME ----------------
+
+@app.post("/ask-resume")
+def ask_resume(request: ResumeQuestionRequest):
+
+    document_id = request.document_id.strip()
+    question = request.question.strip()
+
+    if not document_id:
+        raise HTTPException(
+            status_code=400,
+            detail="Document ID cannot be empty."
+        )
+
+    if not question:
+        raise HTTPException(
+            status_code=400,
+            detail="Question cannot be empty."
+        )
+
+    try:
+        answer = answer_with_context(
+            question=question,
+            document_id=document_id
+        )
+
+        return {
+            "document_id": document_id,
+            "question": question,
+            "answer": answer
+        }
+
+    except Exception as e:
+        print("Resume question error:", repr(e))
+
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to answer the resume question."
+        )
 
 
 # ---------------- ASK GEMINI ----------------
