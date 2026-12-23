@@ -4,7 +4,7 @@ import uuid
 
 import pymupdf
 from dotenv import load_dotenv
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from google import genai
 from pydantic import BaseModel, Field
 
@@ -52,7 +52,8 @@ class SkillGapRequest(BaseModel):
 
 
 class ResumeQuestionRequest(BaseModel):
-    document_id: str = Field(min_length=1)
+    user_id: str = Field(min_length=1, max_length=100)
+    document_id: str = Field(min_length=1, max_length=100)
     question: str = Field(min_length=1, max_length=5000)
 
 
@@ -127,7 +128,18 @@ async def upload_resume(file: UploadFile = File(...)):
 # ---------------- RAG: INDEX RESUME ----------------
 
 @app.post("/index-resume")
-async def index_resume(file: UploadFile = File(...)):
+async def index_resume(
+    user_id: str = Form(..., min_length=1, max_length=100),
+    file: UploadFile = File(...)
+):
+
+    user_id = user_id.strip()
+
+    if not user_id:
+        raise HTTPException(
+            status_code=400,
+            detail="User ID cannot be empty."
+        )
 
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(
@@ -178,13 +190,15 @@ async def index_resume(file: UploadFile = File(...)):
         # Step 2: Generate a unique ID for this resume.
         document_id = uuid.uuid4().hex
 
-        # Step 3: Generate embeddings and store chunks.
+        # Step 3: Generate embeddings and store user-owned chunks.
         chunks_indexed = add_documents(
-            chunks,
-            document_id=document_id
+            chunks=chunks,
+            document_id=document_id,
+            user_id=user_id
         )
 
         return {
+            "user_id": user_id,
             "document_id": document_id,
             "filename": file.filename,
             "total_pages": len(pdf),
@@ -215,8 +229,15 @@ async def index_resume(file: UploadFile = File(...)):
 @app.post("/ask-resume")
 def ask_resume(request: ResumeQuestionRequest):
 
+    user_id = request.user_id.strip()
     document_id = request.document_id.strip()
     question = request.question.strip()
+
+    if not user_id:
+        raise HTTPException(
+            status_code=400,
+            detail="User ID cannot be empty."
+        )
 
     if not document_id:
         raise HTTPException(
@@ -233,10 +254,12 @@ def ask_resume(request: ResumeQuestionRequest):
     try:
         answer = answer_with_context(
             question=question,
-            document_id=document_id
+            document_id=document_id,
+            user_id=user_id
         )
 
         return {
+            "user_id": user_id,
             "document_id": document_id,
             "question": question,
             "answer": answer

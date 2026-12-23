@@ -21,9 +21,10 @@ client = genai.Client(api_key=api_key)
 def answer_with_context(
     question: str,
     document_id: str,
+    user_id: str,
     n_results: int = 3
 ):
-    """Generate an answer using chunks retrieved from one document."""
+    """Generate an answer using one user's document chunks."""
 
     if not question or not question.strip():
         raise ValueError("Question cannot be empty.")
@@ -31,10 +32,14 @@ def answer_with_context(
     if not document_id or not document_id.strip():
         raise ValueError("Document ID cannot be empty.")
 
-    # Retrieve relevant chunks from the selected document.
+    if not user_id or not user_id.strip():
+        raise ValueError("User ID cannot be empty.")
+
+    # Retrieve chunks belonging to this user and document.
     retrieved_chunks = search_documents(
         question=question,
         document_id=document_id,
+        user_id=user_id,
         n_results=n_results
     )
 
@@ -81,6 +86,7 @@ Answer:
 if __name__ == "__main__":
 
     document_id = "sample_resume"
+    user_id = "sample_user"
 
     questions = [
         "Which backend technologies does this candidate know?",
@@ -95,7 +101,8 @@ if __name__ == "__main__":
 
         answer = answer_with_context(
             question=question,
-            document_id=document_id
+            document_id=document_id,
+            user_id=user_id
         )
 
         print("\nAI RESPONSE:")
