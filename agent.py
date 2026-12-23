@@ -8,6 +8,7 @@ from langgraph.graph import StateGraph, START, END
 
 from rag_pipeline import answer_with_context
 from job_analysis import analyze_job_description
+from skill_gap import analyze_skill_gap
 
 
 # 1. Load Gemini API key
@@ -29,6 +30,7 @@ class CareerState(TypedDict):
     user_id: str
     document_id: str
     job_description: str
+    resume_text: str
 
 
 # 3. Classify the user's intent
@@ -138,12 +140,49 @@ def job_assistant(state: CareerState):
 
 def skill_gap_assistant(state: CareerState):
 
-    return {
-        "response": (
-            "Skill gap request detected. "
-            "Skill gap integration is coming next."
+    resume_text = state.get("resume_text", "")
+    job_description = state.get("job_description", "")
+
+    if not resume_text or not resume_text.strip():
+        return {
+            "response": (
+                "Please provide your resume text so I can "
+                "compare your skills with the target job."
+            )
+        }
+
+    if not job_description or not job_description.strip():
+        return {
+            "response": (
+                "Please provide a job description so I can "
+                "identify your skill gaps."
+            )
+        }
+
+    try:
+        analysis = analyze_skill_gap(
+            resume_text=resume_text,
+            job_description=job_description
         )
-    }
+
+        return {
+            "response": analysis
+        }
+
+    except ValueError as e:
+        return {
+            "response": str(e)
+        }
+
+    except Exception as e:
+        print("Skill gap assistant error:", repr(e))
+
+        return {
+            "response": (
+                "Unable to complete the skill gap analysis. "
+                "Please try again."
+            )
+        }
 
 
 def career_assistant(state: CareerState):
@@ -219,6 +258,16 @@ career_graph = graph_builder.compile()
 # 8. Test the agent
 if __name__ == "__main__":
 
+    sample_resume = """
+    Candidate Profile:
+    - B.Tech student
+    - Programming: Java, Python
+    - Backend: Spring Boot, REST APIs
+    - Database: MySQL, SQL
+    - Projects: Student Management System using Spring Boot
+    - Tools: IntelliJ IDEA, VS Code
+    """
+
     sample_job_description = """
     We are hiring a Java Backend Developer.
 
@@ -229,17 +278,22 @@ if __name__ == "__main__":
     - MySQL and SQL
     - Data Structures and Algorithms
     - Git
+    - Docker
 
     Freshers can apply.
     """
 
     result = career_graph.invoke({
-        "question": "Analyze this job description and identify its requirements.",
+        "question": (
+            "Compare my resume with this job description "
+            "and identify my skill gaps."
+        ),
         "intent": "",
         "response": "",
         "user_id": "",
         "document_id": "",
-        "job_description": sample_job_description
+        "job_description": sample_job_description,
+        "resume_text": sample_resume
     })
 
     print("\nCareer Intelligence Agent Response:")
