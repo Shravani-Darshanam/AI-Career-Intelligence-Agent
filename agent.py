@@ -1,10 +1,13 @@
 
 import os
-from typing import TypedDict, Literal
+from typing import TypedDict, Literal, Annotated
 
 from dotenv import load_dotenv
 from google import genai
 from langgraph.graph import StateGraph, START, END
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph.message import add_messages
+from langchain_core.messages import AnyMessage, HumanMessage, AIMessage
 
 from rag_pipeline import answer_with_context
 from job_analysis import analyze_job_description
@@ -31,6 +34,7 @@ class CareerState(TypedDict):
     document_id: str
     job_description: str
     resume_text: str
+    messages: Annotated[list[AnyMessage], add_messages]
 
 
 # 3. Classify user intent
@@ -38,18 +42,31 @@ def classify_intent(state: CareerState):
 
     question = state["question"]
 
+    previous_messages = state.get("messages", [])[:-1]
+
+    history = "\n".join(
+        f"{message.type}: {message.content}"
+        for message in previous_messages
+    )
+
     prompt = f"""
-Classify the user's request into exactly ONE category:
+Classify the user's latest request into exactly ONE category:
 
 - resume: questions about an uploaded resume
 - job_analysis: questions about a job description or job requirements
 - skill_gap: comparing a person's skills with a target job
 - general: general career guidance or other career questions
 
+Consider previous conversation context when interpreting
+follow-up questions.
+
 Return ONLY the category name.
 Do not include explanations or punctuation.
 
-User request:
+Previous conversation:
+{history}
+
+Latest user request:
 {question}
 """
 
@@ -86,17 +103,19 @@ def resume_assistant(state: CareerState):
     document_id = state.get("document_id", "")
 
     if not user_id or not document_id:
-        return {
-            "response": "Please provide a valid user ID and document ID."
-        }
+        response = "Please provide a valid user ID and document ID."
 
-    response = answer_with_context(
-        question=question,
-        document_id=document_id,
-        user_id=user_id
-    )
+    else:
+        response = answer_with_context(
+            question=question,
+            document_id=document_id,
+            user_id=user_id
+        )
 
-    return {"response": response}
+    return {
+        "response": response,
+        "messages": [AIMessage(content=response)]
+    }
 
 
 # 5. Job assistant
@@ -105,19 +124,20 @@ def job_assistant(state: CareerState):
     job_description = state.get("job_description", "")
 
     if not job_description.strip():
-        return {
-            "response": "Please provide a job description."
-        }
+        response = "Please provide a job description."
 
-    try:
-        analysis = analyze_job_description(job_description)
-        return {"response": analysis}
+    else:
+        try:
+            response = analyze_job_description(job_description)
 
-    except Exception as e:
-        print("Job assistant error:", repr(e))
-        return {
-            "response": "Unable to analyze the job description."
-        }
+        except Exception as e:
+            print("Job assistant error:", repr(e))
+            response = "Unable to analyze the job description."
+
+    return {
+        "response": response,
+        "messages": [AIMessage(content=response)]
+    }
 
 
 # 6. Skill gap assistant
@@ -127,41 +147,52 @@ def skill_gap_assistant(state: CareerState):
     job_description = state.get("job_description", "")
 
     if not resume_text.strip():
-        return {
-            "response": "Please provide resume text."
-        }
+        response = "Please provide resume text."
 
-    if not job_description.strip():
-        return {
-            "response": "Please provide a job description."
-        }
+    elif not job_description.strip():
+        response = "Please provide a job description."
 
-    try:
-        analysis = analyze_skill_gap(
-            resume_text=resume_text,
-            job_description=job_description
-        )
+    else:
+        try:
+            response = analyze_skill_gap(
+                resume_text=resume_text,
+                job_description=job_description
+            )
 
-        return {"response": analysis}
+        except Exception as e:
+            print("Skill gap assistant error:", repr(e))
+            response = "Unable to complete skill gap analysis."
 
-    except Exception as e:
-        print("Skill gap assistant error:", repr(e))
-        return {
-            "response": "Unable to complete skill gap analysis."
-        }
+    return {
+        "response": response,
+        "messages": [AIMessage(content=response)]
+    }
 
 
-# 7. General career assistant
+# 7. General career assistant with conversation history
 def career_assistant(state: CareerState):
 
     question = state["question"]
 
+    previous_messages = state.get("messages", [])[:-1]
+
+    history = "\n".join(
+        f"{message.type}: {message.content}"
+        for message in previous_messages
+    )
+
     prompt = f"""
 You are an AI Career Intelligence Assistant.
 
-Provide practical and honest career guidance.
+Provide practical, honest and context-aware career guidance.
 
-User question:
+Use the previous conversation to understand follow-up questions.
+Do not ask the user to repeat information they have already provided.
+
+Previous conversation:
+{history}
+
+Latest user question:
 {question}
 """
 
@@ -173,7 +204,12 @@ User question:
     if not result.text:
         raise RuntimeError("Gemini returned an empty response.")
 
-    return {"response": result.text}
+    response = result.text
+
+    return {
+        "response": response,
+        "messages": [AIMessage(content=response)]
+    }
 
 
 # 8. Conditional routing
@@ -220,88 +256,60 @@ graph_builder.add_edge("job_assistant", END)
 graph_builder.add_edge("skill_gap_assistant", END)
 graph_builder.add_edge("career_assistant", END)
 
-career_graph = graph_builder.compile()
+
+# 10. Add conversation checkpointing
+memory = InMemorySaver()
+
+career_graph = graph_builder.compile(
+    checkpointer=memory
+)
 
 
-# 10. Test all four routes
+# 11. Test conversational memory
 if __name__ == "__main__":
 
-    sample_resume = """
-    Candidate Profile:
-    B.Tech student.
-    Programming: Java, Python.
-    Backend: Spring Boot, REST APIs.
-    Database: MySQL, SQL.
-    Project: Student Management System using Spring Boot.
-    """
-
-    sample_job_description = """
-    Java Backend Developer.
-
-    Required skills:
-    Java, OOP, Spring Boot, REST APIs,
-    MySQL, SQL, DSA, Git and Docker.
-
-    Freshers can apply.
-    """
-
-    test_cases = [
-        {
-            "name": "RESUME TEST",
-            "question": "What technologies are mentioned in my resume?",
-            "user_id": "user_001",
-            "document_id": "7cee455fe926465b943d60ce5f9f1514",
-            "job_description": "",
-            "resume_text": ""
-        },
-        {
-            "name": "JOB ANALYSIS TEST",
-            "question": "Analyze this job description and identify its requirements.",
-            "user_id": "",
-            "document_id": "",
-            "job_description": sample_job_description,
-            "resume_text": ""
-        },
-        {
-            "name": "SKILL GAP TEST",
-            "question": "Compare my resume with this job description and identify my skill gaps.",
-            "user_id": "",
-            "document_id": "",
-            "job_description": sample_job_description,
-            "resume_text": sample_resume
-        },
-        {
-            "name": "GENERAL CAREER TEST",
-            "question": "How should a fresher prepare for a Java backend developer role?",
-            "user_id": "",
-            "document_id": "",
-            "job_description": "",
-            "resume_text": ""
+    thread_config = {
+        "configurable": {
+            "thread_id": "career-conversation-001"
         }
-    ]
+    }
 
-    for test in test_cases:
+    # First conversation message
+    first_question = "I am learning Java and Spring Boot."
 
-        print("\n" + "=" * 70)
-        print(test["name"])
-        print("=" * 70)
-
-        initial_state: CareerState = {
-            "question": test["question"],
+    first_result = career_graph.invoke(
+        {
+            "question": first_question,
+            "messages": [HumanMessage(content=first_question)],
             "intent": "",
             "response": "",
-            "user_id": test["user_id"],
-            "document_id": test["document_id"],
-            "job_description": test["job_description"],
-            "resume_text": test["resume_text"]
-        }
+            "user_id": "",
+            "document_id": "",
+            "job_description": "",
+            "resume_text": ""
+        },
+        config=thread_config
+    )
 
-        try:
-            result = career_graph.invoke(initial_state)
+    print("\nFIRST RESPONSE:")
+    print(first_result["response"])
 
-            print("\nFINAL RESPONSE:")
-            print(result["response"])
+    # Second message in the SAME conversation
+    second_question = "What should I learn next?"
 
-        except Exception as e:
-            print("\nTEST FAILED:")
-            print(repr(e))
+    second_result = career_graph.invoke(
+        {
+            "question": second_question,
+            "messages": [HumanMessage(content=second_question)]
+        },
+        config=thread_config
+    )
+
+    print("\nSECOND RESPONSE:")
+    print(second_result["response"])
+
+    # Inspect saved conversation messages
+    saved_state = career_graph.get_state(thread_config)
+
+    print("\nSAVED CONVERSATION MESSAGE COUNT:")
+    print(len(saved_state.values["messages"]))
