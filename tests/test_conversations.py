@@ -322,3 +322,74 @@ def test_empty_conversation_is_not_listed(client):
 
     assert response.status_code == 200
     assert response.json()["total_conversations"] == 0
+
+def test_send_message_preserves_existing_optional_context(client):
+    headers = register_and_login(
+        client, "contextpreservation@example.com"
+    )
+
+    thread_id = create_test_conversation(client, headers)
+
+    first_response = client.post(
+        f"/conversations/{thread_id}/messages",
+        headers=headers,
+        json={
+            "question": "Analyze my career goals.",
+            "job_description": "Java Backend Developer role",
+            "resume_text": "I know Java and SQL.",
+        },
+    )
+
+    assert first_response.status_code == 200
+
+    second_response = client.post(
+        f"/conversations/{thread_id}/messages",
+        headers=headers,
+        json={
+            "question": "What skills should I improve?"
+        },
+    )
+
+    assert second_response.status_code == 200
+
+    saved_context = main.career_graph.threads[thread_id]
+
+    assert saved_context["job_description"] == (
+        "Java Backend Developer role"
+    )
+    assert saved_context["resume_text"] == (
+        "I know Java and SQL."
+    )
+
+def test_send_message_clears_previous_placeholder_context(
+    client, monkeypatch
+):
+    headers = register_and_login(
+        client, "placeholdercontext@example.com"
+    )
+
+    thread_id = create_test_conversation(client, headers)
+
+    fake_graph = main.career_graph
+
+    fake_graph.threads[thread_id] = {
+        "messages": [],
+        "question": "Previous question",
+        "response": "Previous response",
+        "job_description": "string",
+        "resume_text": "N/A",
+        "user_id": "test-user",
+    }
+
+    response = client.post(
+        f"/conversations/{thread_id}/messages",
+        headers=headers,
+        json={"question": "What should I learn next?"},
+    )
+
+    assert response.status_code == 200
+
+    saved_context = fake_graph.threads[thread_id]
+
+    assert saved_context["job_description"] == ""
+    assert saved_context["resume_text"] == ""

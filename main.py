@@ -64,7 +64,9 @@ PLACEHOLDER_VALUES = {
     "string",
     "null",
     "none",
-    "undefined"
+    "undefined",
+    "n/a",
+    "na"
 }
 
 
