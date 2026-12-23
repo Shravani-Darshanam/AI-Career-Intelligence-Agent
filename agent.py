@@ -22,7 +22,7 @@ if not api_key:
 client = genai.Client(api_key=api_key)
 
 
-# 2. Define the agent state
+# 2. Define agent state
 class CareerState(TypedDict):
     question: str
     intent: str
@@ -33,7 +33,7 @@ class CareerState(TypedDict):
     resume_text: str
 
 
-# 3. Classify the user's intent
+# 3. Classify user intent
 def classify_intent(state: CareerState):
 
     question = state["question"]
@@ -78,8 +78,7 @@ User request:
     return {"intent": intent}
 
 
-# 4. Define the specialist nodes
-
+# 4. Resume assistant
 def resume_assistant(state: CareerState):
 
     question = state["question"]
@@ -88,10 +87,7 @@ def resume_assistant(state: CareerState):
 
     if not user_id or not document_id:
         return {
-            "response": (
-                "Please provide a valid user ID and document ID "
-                "to query an indexed resume."
-            )
+            "response": "Please provide a valid user ID and document ID."
         }
 
     response = answer_with_context(
@@ -103,60 +99,41 @@ def resume_assistant(state: CareerState):
     return {"response": response}
 
 
+# 5. Job assistant
 def job_assistant(state: CareerState):
 
     job_description = state.get("job_description", "")
 
-    if not job_description or not job_description.strip():
+    if not job_description.strip():
         return {
-            "response": (
-                "Please provide a job description so I can "
-                "analyze its requirements."
-            )
+            "response": "Please provide a job description."
         }
 
     try:
         analysis = analyze_job_description(job_description)
-
-        return {
-            "response": analysis
-        }
-
-    except ValueError as e:
-        return {
-            "response": str(e)
-        }
+        return {"response": analysis}
 
     except Exception as e:
         print("Job assistant error:", repr(e))
-
         return {
-            "response": (
-                "Unable to analyze the job description. "
-                "Please try again."
-            )
+            "response": "Unable to analyze the job description."
         }
 
 
+# 6. Skill gap assistant
 def skill_gap_assistant(state: CareerState):
 
     resume_text = state.get("resume_text", "")
     job_description = state.get("job_description", "")
 
-    if not resume_text or not resume_text.strip():
+    if not resume_text.strip():
         return {
-            "response": (
-                "Please provide your resume text so I can "
-                "compare your skills with the target job."
-            )
+            "response": "Please provide resume text."
         }
 
-    if not job_description or not job_description.strip():
+    if not job_description.strip():
         return {
-            "response": (
-                "Please provide a job description so I can "
-                "identify your skill gaps."
-            )
+            "response": "Please provide a job description."
         }
 
     try:
@@ -165,26 +142,16 @@ def skill_gap_assistant(state: CareerState):
             job_description=job_description
         )
 
-        return {
-            "response": analysis
-        }
-
-    except ValueError as e:
-        return {
-            "response": str(e)
-        }
+        return {"response": analysis}
 
     except Exception as e:
         print("Skill gap assistant error:", repr(e))
-
         return {
-            "response": (
-                "Unable to complete the skill gap analysis. "
-                "Please try again."
-            )
+            "response": "Unable to complete skill gap analysis."
         }
 
 
+# 7. General career assistant
 def career_assistant(state: CareerState):
 
     question = state["question"]
@@ -209,7 +176,7 @@ User question:
     return {"response": result.text}
 
 
-# 5. Define conditional routing
+# 8. Conditional routing
 def route_by_intent(
     state: CareerState
 ) -> Literal[
@@ -226,10 +193,13 @@ def route_by_intent(
         "general": "career_assistant"
     }
 
-    return routes.get(state["intent"], "career_assistant")
+    return routes.get(
+        state["intent"],
+        "career_assistant"
+    )
 
 
-# 6. Build the LangGraph workflow
+# 9. Build LangGraph workflow
 graph_builder = StateGraph(CareerState)
 
 graph_builder.add_node("classify_intent", classify_intent)
@@ -250,51 +220,88 @@ graph_builder.add_edge("job_assistant", END)
 graph_builder.add_edge("skill_gap_assistant", END)
 graph_builder.add_edge("career_assistant", END)
 
-
-# 7. Compile the graph
 career_graph = graph_builder.compile()
 
 
-# 8. Test the agent
+# 10. Test all four routes
 if __name__ == "__main__":
 
     sample_resume = """
     Candidate Profile:
-    - B.Tech student
-    - Programming: Java, Python
-    - Backend: Spring Boot, REST APIs
-    - Database: MySQL, SQL
-    - Projects: Student Management System using Spring Boot
-    - Tools: IntelliJ IDEA, VS Code
+    B.Tech student.
+    Programming: Java, Python.
+    Backend: Spring Boot, REST APIs.
+    Database: MySQL, SQL.
+    Project: Student Management System using Spring Boot.
     """
 
     sample_job_description = """
-    We are hiring a Java Backend Developer.
+    Java Backend Developer.
 
     Required skills:
-    - Java and Object-Oriented Programming
-    - Spring Boot
-    - REST APIs
-    - MySQL and SQL
-    - Data Structures and Algorithms
-    - Git
-    - Docker
+    Java, OOP, Spring Boot, REST APIs,
+    MySQL, SQL, DSA, Git and Docker.
 
     Freshers can apply.
     """
 
-    result = career_graph.invoke({
-        "question": (
-            "Compare my resume with this job description "
-            "and identify my skill gaps."
-        ),
-        "intent": "",
-        "response": "",
-        "user_id": "",
-        "document_id": "",
-        "job_description": sample_job_description,
-        "resume_text": sample_resume
-    })
+    test_cases = [
+        {
+            "name": "RESUME TEST",
+            "question": "What technologies are mentioned in my resume?",
+            "user_id": "user_001",
+            "document_id": "7cee455fe926465b943d60ce5f9f1514",
+            "job_description": "",
+            "resume_text": ""
+        },
+        {
+            "name": "JOB ANALYSIS TEST",
+            "question": "Analyze this job description and identify its requirements.",
+            "user_id": "",
+            "document_id": "",
+            "job_description": sample_job_description,
+            "resume_text": ""
+        },
+        {
+            "name": "SKILL GAP TEST",
+            "question": "Compare my resume with this job description and identify my skill gaps.",
+            "user_id": "",
+            "document_id": "",
+            "job_description": sample_job_description,
+            "resume_text": sample_resume
+        },
+        {
+            "name": "GENERAL CAREER TEST",
+            "question": "How should a fresher prepare for a Java backend developer role?",
+            "user_id": "",
+            "document_id": "",
+            "job_description": "",
+            "resume_text": ""
+        }
+    ]
 
-    print("\nCareer Intelligence Agent Response:")
-    print(result["response"])
+    for test in test_cases:
+
+        print("\n" + "=" * 70)
+        print(test["name"])
+        print("=" * 70)
+
+        initial_state: CareerState = {
+            "question": test["question"],
+            "intent": "",
+            "response": "",
+            "user_id": test["user_id"],
+            "document_id": test["document_id"],
+            "job_description": test["job_description"],
+            "resume_text": test["resume_text"]
+        }
+
+        try:
+            result = career_graph.invoke(initial_state)
+
+            print("\nFINAL RESPONSE:")
+            print(result["response"])
+
+        except Exception as e:
+            print("\nTEST FAILED:")
+            print(repr(e))
