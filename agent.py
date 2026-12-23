@@ -7,6 +7,7 @@ from google import genai
 from langgraph.graph import StateGraph, START, END
 
 from rag_pipeline import answer_with_context
+from job_analysis import analyze_job_description
 
 
 # 1. Load Gemini API key
@@ -27,6 +28,7 @@ class CareerState(TypedDict):
     response: str
     user_id: str
     document_id: str
+    job_description: str
 
 
 # 3. Classify the user's intent
@@ -101,12 +103,37 @@ def resume_assistant(state: CareerState):
 
 def job_assistant(state: CareerState):
 
-    return {
-        "response": (
-            "Job analysis request detected. "
-            "Job analysis integration is coming next."
-        )
-    }
+    job_description = state.get("job_description", "")
+
+    if not job_description or not job_description.strip():
+        return {
+            "response": (
+                "Please provide a job description so I can "
+                "analyze its requirements."
+            )
+        }
+
+    try:
+        analysis = analyze_job_description(job_description)
+
+        return {
+            "response": analysis
+        }
+
+    except ValueError as e:
+        return {
+            "response": str(e)
+        }
+
+    except Exception as e:
+        print("Job assistant error:", repr(e))
+
+        return {
+            "response": (
+                "Unable to analyze the job description. "
+                "Please try again."
+            )
+        }
 
 
 def skill_gap_assistant(state: CareerState):
@@ -192,12 +219,27 @@ career_graph = graph_builder.compile()
 # 8. Test the agent
 if __name__ == "__main__":
 
+    sample_job_description = """
+    We are hiring a Java Backend Developer.
+
+    Required skills:
+    - Java and Object-Oriented Programming
+    - Spring Boot
+    - REST APIs
+    - MySQL and SQL
+    - Data Structures and Algorithms
+    - Git
+
+    Freshers can apply.
+    """
+
     result = career_graph.invoke({
-        "question": "What technical skills are mentioned in my resume?",
+        "question": "Analyze this job description and identify its requirements.",
         "intent": "",
         "response": "",
-        "user_id": "user_001",
-        "document_id": "7cee455fe926465b943d60ce5f9f1514"
+        "user_id": "",
+        "document_id": "",
+        "job_description": sample_job_description
     })
 
     print("\nCareer Intelligence Agent Response:")
