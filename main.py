@@ -1,10 +1,16 @@
-
 import os
 import uuid
 
 import pymupdf
 from dotenv import load_dotenv
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+from fastapi import (
+    FastAPI,
+    UploadFile,
+    File,
+    Form,
+    HTTPException,
+    Depends,
+)
 from google import genai
 from pydantic import BaseModel, Field, field_validator
 from langchain_core.messages import HumanMessage
@@ -15,6 +21,14 @@ from rag_pipeline import answer_with_context
 from job_analysis import analyze_job_description
 from skill_gap import analyze_skill_gap
 from agent import career_graph, memory
+from auth_routes import router as auth_router, get_current_user
+from database import (
+    initialize_database,
+    create_conversation_record,
+    get_conversation_owner,
+    list_user_conversations,
+    delete_conversation_record,
+)
 
 
 # Load environment variables
@@ -34,8 +48,14 @@ client = genai.Client(api_key=api_key)
 app = FastAPI(
     title="AI Career Intelligence Agent",
     description="AI-powered career analysis platform",
-    version="1.2.0"
+    version="1.4.0"
 )
+
+# Register authentication routes
+app.include_router(auth_router)
+
+# Initialize user and conversation databases
+initialize_database()
 
 
 # ---------------- REQUEST MODELS ----------------
@@ -70,7 +90,10 @@ class ResumeQuestionRequest(BaseModel):
 class ConversationMessageRequest(BaseModel):
     question: str = Field(min_length=1, max_length=5000)
 
+    # Retained for request compatibility.
+    # The server does not trust this field for identity.
     user_id: str | None = Field(default=None, max_length=100)
+
     document_id: str | None = Field(default=None, max_length=100)
     job_description: str | None = Field(default=None, max_length=15000)
     resume_text: str | None = Field(default=None, max_length=20000)
@@ -124,6 +147,23 @@ def get_thread_config(thread_id: str):
     }
 
 
+def verify_conversation_owner(thread_id: str, user_id: str):
+    """
+    Verify that the requested conversation belongs to the
+    authenticated user.
+
+    Return 404 for both missing conversations and conversations
+    owned by someone else.
+    """
+    owner_id = get_conversation_owner(thread_id)
+
+    if owner_id != user_id:
+        raise HTTPException(
+            status_code=404,
+            detail="Conversation not found."
+        )
+
+
 def get_conversation_state(thread_id: str):
     config = get_thread_config(thread_id)
     state = career_graph.get_state(config)
@@ -175,9 +215,15 @@ def health_check():
 # ---------------- CREATE CONVERSATION ----------------
 
 @app.post("/conversations", status_code=201)
-def create_conversation():
-
+def create_conversation(
+    current_user: dict = Depends(get_current_user)
+):
     thread_id = uuid.uuid4().hex
+
+    create_conversation_record(
+        thread_id=thread_id,
+        user_id=current_user["id"]
+    )
 
     return {
         "thread_id": thread_id,
@@ -193,45 +239,43 @@ def create_conversation():
 @app.post("/conversations/{thread_id}/messages")
 def send_conversation_message(
     thread_id: str,
-    request: ConversationMessageRequest
+    request: ConversationMessageRequest,
+    current_user: dict = Depends(get_current_user)
 ):
+    verify_conversation_owner(
+        thread_id=thread_id,
+        user_id=current_user["id"]
+    )
 
     question = request.question
-
     config = get_thread_config(thread_id)
 
     try:
-        # Read existing conversation state.
         existing_state = career_graph.get_state(config)
         existing_values = existing_state.values or {}
 
         graph_input = {
             "question": question,
+            "user_id": current_user["id"],
             "messages": [
                 HumanMessage(content=question)
             ]
         }
 
         optional_fields = [
-            "user_id",
             "document_id",
             "job_description",
             "resume_text"
         ]
 
         for field in optional_fields:
-
             new_value = getattr(request, field)
 
             if new_value is not None:
-                # Use newly supplied context.
                 graph_input[field] = new_value
-
             else:
-                # Preserve valid context from earlier messages.
                 previous_value = existing_values.get(field, "")
 
-                # Remove stale Swagger placeholder values.
                 if is_placeholder(previous_value):
                     previous_value = ""
 
@@ -264,33 +308,30 @@ def send_conversation_message(
 # ---------------- LIST CONVERSATIONS ----------------
 
 @app.get("/conversations")
-def list_conversations():
-
+def list_conversations(
+    current_user: dict = Depends(get_current_user)
+):
     try:
-        checkpoints = memory.list(None)
-
-        thread_ids = set()
-
-        for checkpoint in checkpoints:
-
-            configurable = (
-                checkpoint.config.get("configurable", {})
-            )
-
-            thread_id = configurable.get("thread_id")
-
-            if thread_id:
-                thread_ids.add(thread_id)
+        owned_conversations = list_user_conversations(
+            current_user["id"]
+        )
 
         conversations = []
 
-        for thread_id in thread_ids:
+        # list_user_conversations returns thread ID strings,
+        # not dictionaries.
+        for thread_id in owned_conversations:
 
             state = career_graph.get_state(
                 get_thread_config(thread_id)
             )
 
-            messages = state.values.get("messages", [])
+            values = state.values or {}
+
+            if not values:
+                continue
+
+            messages = values.get("messages", [])
 
             conversations.append({
                 "thread_id": thread_id,
@@ -317,10 +358,16 @@ def list_conversations():
 # ---------------- GET CONVERSATION HISTORY ----------------
 
 @app.get("/conversations/{thread_id}")
-def get_conversation_history(thread_id: str):
+def get_conversation_history(
+    thread_id: str,
+    current_user: dict = Depends(get_current_user)
+):
+    verify_conversation_owner(
+        thread_id=thread_id,
+        user_id=current_user["id"]
+    )
 
     state = get_conversation_state(thread_id)
-
     messages = state.values.get("messages", [])
 
     return {
@@ -333,12 +380,18 @@ def get_conversation_history(thread_id: str):
 # ---------------- DELETE CONVERSATION ----------------
 
 @app.delete("/conversations/{thread_id}")
-def delete_conversation(thread_id: str):
-
-    get_conversation_state(thread_id)
+def delete_conversation(
+    thread_id: str,
+    current_user: dict = Depends(get_current_user)
+):
+    verify_conversation_owner(
+        thread_id=thread_id,
+        user_id=current_user["id"]
+    )
 
     try:
         memory.delete_thread(thread_id)
+        delete_conversation_record(thread_id)
 
         return {
             "thread_id": thread_id,
@@ -411,7 +464,6 @@ async def index_resume(
     user_id: str = Form(..., min_length=1, max_length=100),
     file: UploadFile = File(...)
 ):
-
     user_id = user_id.strip()
 
     if not user_id:
