@@ -82,8 +82,6 @@ class SkillGapRequest(BaseModel):
 
 
 class ResumeQuestionRequest(BaseModel):
-    # User ID is deliberately excluded.
-    # Identity comes from the authenticated JWT.
     document_id: str = Field(min_length=1, max_length=100)
     question: str = Field(min_length=1, max_length=5000)
 
@@ -91,10 +89,7 @@ class ResumeQuestionRequest(BaseModel):
 class ConversationMessageRequest(BaseModel):
     question: str = Field(min_length=1, max_length=5000)
 
-    # Retained for request compatibility.
-    # The server does not trust this field for identity.
     user_id: str | None = Field(default=None, max_length=100)
-
     document_id: str | None = Field(default=None, max_length=100)
     job_description: str | None = Field(default=None, max_length=15000)
     resume_text: str | None = Field(default=None, max_length=20000)
@@ -149,13 +144,6 @@ def get_thread_config(thread_id: str):
 
 
 def verify_conversation_owner(thread_id: str, user_id: str):
-    """
-    Verify that the requested conversation belongs to the
-    authenticated user.
-
-    Return 404 for both missing conversations and conversations
-    owned by someone else.
-    """
     owner_id = get_conversation_owner(thread_id)
 
     if owner_id != user_id:
@@ -319,10 +307,7 @@ def list_conversations(
 
         conversations = []
 
-        # list_user_conversations returns thread ID strings,
-        # not dictionaries.
         for thread_id in owned_conversations:
-
             state = career_graph.get_state(
                 get_thread_config(thread_id)
             )
@@ -411,8 +396,10 @@ def delete_conversation(
 # ---------------- RESUME UPLOAD ----------------
 
 @app.post("/upload-resume")
-async def upload_resume(file: UploadFile = File(...)):
-
+async def upload_resume(
+    file: UploadFile = File(...),
+    current_user: dict = Depends(get_current_user)
+):
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(
             status_code=400,
@@ -465,8 +452,6 @@ async def index_resume(
     file: UploadFile = File(...),
     current_user: dict = Depends(get_current_user)
 ):
-    # Never accept user_id from the client.
-    # Derive it from the verified JWT.
     user_id = current_user["id"]
 
     if not file.filename or not file.filename.lower().endswith(".pdf"):
@@ -556,7 +541,6 @@ def ask_resume(
     request: ResumeQuestionRequest,
     current_user: dict = Depends(get_current_user)
 ):
-    # Identity comes from the verified JWT.
     user_id = current_user["id"]
 
     document_id = request.document_id.strip()
@@ -588,8 +572,10 @@ def ask_resume(
 # ---------------- ASK GEMINI ----------------
 
 @app.post("/ask-ai")
-def ask_ai(request: AIRequest):
-
+def ask_ai(
+    request: AIRequest,
+    current_user: dict = Depends(get_current_user)
+):
     if not request.question.strip():
         raise HTTPException(
             status_code=400,
@@ -628,8 +614,10 @@ def ask_ai(request: AIRequest):
 # ---------------- RESUME ANALYZER ----------------
 
 @app.post("/analyze-resume")
-async def analyze_resume(file: UploadFile = File(...)):
-
+async def analyze_resume(
+    file: UploadFile = File(...),
+    current_user: dict = Depends(get_current_user)
+):
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(
             status_code=400,
@@ -649,7 +637,7 @@ async def analyze_resume(file: UploadFile = File(...)):
         if not contents.startswith(b"%PDF-"):
             raise HTTPException(
                 status_code=400,
-            detail="Please upload a valid PDF file."
+                detail="Please upload a valid PDF file."
             )
 
         pdf = pymupdf.open(
@@ -728,8 +716,10 @@ async def analyze_resume(file: UploadFile = File(...)):
 # ---------------- JOB DESCRIPTION ANALYZER ----------------
 
 @app.post("/analyze-job")
-def analyze_job(request: JobDescriptionRequest):
-
+def analyze_job(
+    request: JobDescriptionRequest,
+    current_user: dict = Depends(get_current_user)
+):
     job_description = request.job_description.strip()
 
     if not job_description:
@@ -764,8 +754,10 @@ def analyze_job(request: JobDescriptionRequest):
 # ---------------- SKILL GAP ANALYZER ----------------
 
 @app.post("/analyze-skill-gap")
-def analyze_skill_gap_endpoint(request: SkillGapRequest):
-
+def analyze_skill_gap_endpoint(
+    request: SkillGapRequest,
+    current_user: dict = Depends(get_current_user)
+):
     resume_text = request.resume_text.strip()
     job_description = request.job_description.strip()
 
