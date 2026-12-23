@@ -1,3 +1,4 @@
+
 import os
 import uuid
 
@@ -7,7 +8,6 @@ from fastapi import (
     FastAPI,
     UploadFile,
     File,
-    Form,
     HTTPException,
     Depends,
 )
@@ -82,7 +82,8 @@ class SkillGapRequest(BaseModel):
 
 
 class ResumeQuestionRequest(BaseModel):
-    user_id: str = Field(min_length=1, max_length=100)
+    # User ID is deliberately excluded.
+    # Identity comes from the authenticated JWT.
     document_id: str = Field(min_length=1, max_length=100)
     question: str = Field(min_length=1, max_length=5000)
 
@@ -461,16 +462,12 @@ async def upload_resume(file: UploadFile = File(...)):
 
 @app.post("/index-resume")
 async def index_resume(
-    user_id: str = Form(..., min_length=1, max_length=100),
-    file: UploadFile = File(...)
+    file: UploadFile = File(...),
+    current_user: dict = Depends(get_current_user)
 ):
-    user_id = user_id.strip()
-
-    if not user_id:
-        raise HTTPException(
-            status_code=400,
-            detail="User ID cannot be empty."
-        )
+    # Never accept user_id from the client.
+    # Derive it from the verified JWT.
+    user_id = current_user["id"]
 
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(
@@ -555,29 +552,15 @@ async def index_resume(
 # ---------------- RAG: ASK QUESTIONS ABOUT RESUME ----------------
 
 @app.post("/ask-resume")
-def ask_resume(request: ResumeQuestionRequest):
+def ask_resume(
+    request: ResumeQuestionRequest,
+    current_user: dict = Depends(get_current_user)
+):
+    # Identity comes from the verified JWT.
+    user_id = current_user["id"]
 
-    user_id = request.user_id.strip()
     document_id = request.document_id.strip()
     question = request.question.strip()
-
-    if not user_id:
-        raise HTTPException(
-            status_code=400,
-            detail="User ID cannot be empty."
-        )
-
-    if not document_id:
-        raise HTTPException(
-            status_code=400,
-            detail="Document ID cannot be empty."
-        )
-
-    if not question:
-        raise HTTPException(
-            status_code=400,
-            detail="Question cannot be empty."
-        )
 
     try:
         answer = answer_with_context(
@@ -666,7 +649,7 @@ async def analyze_resume(file: UploadFile = File(...)):
         if not contents.startswith(b"%PDF-"):
             raise HTTPException(
                 status_code=400,
-                detail="Please upload a valid PDF file."
+            detail="Please upload a valid PDF file."
             )
 
         pdf = pymupdf.open(

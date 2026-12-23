@@ -4,7 +4,7 @@ import sqlite3
 
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordBearer
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field, field_validator
 
 from auth import (
@@ -23,7 +23,8 @@ from database import (
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
+# HTTP Bearer authentication for Swagger UI
+bearer_scheme = HTTPBearer(auto_error=False)
 
 
 # ---------------- REQUEST MODELS ----------------
@@ -59,13 +60,20 @@ class LoginRequest(BaseModel):
 
 # ---------------- AUTHENTICATED USER ----------------
 
-def get_current_user(token: str = Depends(oauth2_scheme)):
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme)
+):
 
     credentials_error = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Invalid or expired authentication token.",
         headers={"WWW-Authenticate": "Bearer"},
     )
+
+    if credentials is None:
+        raise credentials_error
+
+    token = credentials.credentials
 
     try:
         payload = decode_access_token(token)
