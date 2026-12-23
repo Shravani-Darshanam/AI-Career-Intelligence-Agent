@@ -6,6 +6,8 @@ from dotenv import load_dotenv
 from google import genai
 from langgraph.graph import StateGraph, START, END
 
+from rag_pipeline import answer_with_context
+
 
 # 1. Load Gemini API key
 load_dotenv()
@@ -23,6 +25,8 @@ class CareerState(TypedDict):
     question: str
     intent: str
     response: str
+    user_id: str
+    document_id: str
 
 
 # 3. Classify the user's intent
@@ -70,27 +74,53 @@ User request:
     return {"intent": intent}
 
 
-# 4. Define routing destinations
+# 4. Define the specialist nodes
 
 def resume_assistant(state: CareerState):
-    return {
-        "response": "Resume-related request detected. Resume assistant selected."
-    }
+
+    question = state["question"]
+    user_id = state.get("user_id", "")
+    document_id = state.get("document_id", "")
+
+    if not user_id or not document_id:
+        return {
+            "response": (
+                "Please provide a valid user ID and document ID "
+                "to query an indexed resume."
+            )
+        }
+
+    response = answer_with_context(
+        question=question,
+        document_id=document_id,
+        user_id=user_id
+    )
+
+    return {"response": response}
 
 
 def job_assistant(state: CareerState):
+
     return {
-        "response": "Job analysis request detected. Job assistant selected."
+        "response": (
+            "Job analysis request detected. "
+            "Job analysis integration is coming next."
+        )
     }
 
 
 def skill_gap_assistant(state: CareerState):
+
     return {
-        "response": "Skill gap request detected. Skill gap assistant selected."
+        "response": (
+            "Skill gap request detected. "
+            "Skill gap integration is coming next."
+        )
     }
 
 
 def career_assistant(state: CareerState):
+
     question = state["question"]
 
     prompt = f"""
@@ -162,23 +192,13 @@ career_graph = graph_builder.compile()
 # 8. Test the agent
 if __name__ == "__main__":
 
-    questions = [
-        "What technical skills are mentioned in my resume?",
-        "Analyze this software developer job description.",
-        "What skills am I missing for a Java backend developer role?",
-        "How can I improve my backend development skills?"
-    ]
+    result = career_graph.invoke({
+        "question": "What technical skills are mentioned in my resume?",
+        "intent": "",
+        "response": "",
+        "user_id": "user_001",
+        "document_id": "7cee455fe926465b943d60ce5f9f1514"
+    })
 
-    for question in questions:
-
-        print("\n" + "=" * 60)
-        print("QUESTION:", question)
-
-        result = career_graph.invoke({
-            "question": question,
-            "intent": "",
-            "response": ""
-        })
-
-        print("\nAGENT RESPONSE:")
-        print(result["response"])
+    print("\nCareer Intelligence Agent Response:")
+    print(result["response"])
