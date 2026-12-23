@@ -32,7 +32,8 @@ from database import (
 )
 
 
-# Configure application logging
+# ---------------- LOGGING ----------------
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
@@ -41,7 +42,13 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
-# Load environment variables
+# ---------------- UPLOAD CONFIGURATION ----------------
+
+MAX_UPLOAD_SIZE = 10 * 1024 * 1024  # 10 MB
+
+
+# ---------------- ENVIRONMENT ----------------
+
 load_dotenv()
 
 api_key = os.getenv("GEMINI_API_KEY")
@@ -54,17 +61,16 @@ if not api_key:
 client = genai.Client(api_key=api_key)
 
 
-# Initialize FastAPI
+# ---------------- FASTAPI ----------------
+
 app = FastAPI(
     title="AI Career Intelligence Agent",
     description="AI-powered career analysis platform",
     version="1.4.0"
 )
 
-# Register authentication routes
 app.include_router(auth_router)
 
-# Initialize user and conversation databases
 initialize_database()
 
 
@@ -195,7 +201,7 @@ def is_placeholder(value):
     return value.strip().casefold() in PLACEHOLDER_VALUES
 
 
-# ---------------- HOME ENDPOINT ----------------
+# ---------------- HOME ----------------
 
 @app.get("/")
 def home():
@@ -235,7 +241,7 @@ def create_conversation(
     }
 
 
-# ---------------- SEND MESSAGE TO CONVERSATION ----------------
+# ---------------- SEND CONVERSATION MESSAGE ----------------
 
 @app.post("/conversations/{thread_id}/messages")
 def send_conversation_message(
@@ -418,9 +424,15 @@ async def upload_resume(
             detail="Please upload a PDF file."
         )
 
-    contents = await file.read()
-
     try:
+        contents = await file.read(MAX_UPLOAD_SIZE + 1)
+
+        if len(contents) > MAX_UPLOAD_SIZE:
+            raise HTTPException(
+                status_code=413,
+                detail="PDF file must not exceed 10 MB."
+            )
+
         if not contents:
             raise HTTPException(
                 status_code=400,
@@ -472,10 +484,17 @@ async def index_resume(
             detail="Please upload a PDF file."
         )
 
-    contents = await file.read()
     pdf = None
 
     try:
+        contents = await file.read(MAX_UPLOAD_SIZE + 1)
+
+        if len(contents) > MAX_UPLOAD_SIZE:
+            raise HTTPException(
+                status_code=413,
+                detail="PDF file must not exceed 10 MB."
+            )
+
         if not contents:
             raise HTTPException(
                 status_code=400,
@@ -505,16 +524,21 @@ async def index_resume(
 
         chunks = split_text(extracted_text)
 
-        if not chunks:
+        valid_chunks = [
+            chunk for chunk in chunks
+            if isinstance(chunk, str) and chunk.strip()
+        ]
+
+        if not valid_chunks:
             raise HTTPException(
                 status_code=400,
-                detail="Unable to create chunks from the resume."
+                detail="Unable to create valid chunks from the resume."
             )
 
         document_id = uuid.uuid4().hex
 
         chunks_indexed = add_documents(
-            chunks=chunks,
+            chunks=valid_chunks,
             document_id=document_id,
             user_id=user_id
         )
@@ -546,7 +570,7 @@ async def index_resume(
         await file.close()
 
 
-# ---------------- RAG: ASK QUESTIONS ABOUT RESUME ----------------
+# ---------------- RAG: ASK RESUME ----------------
 
 @app.post("/ask-resume")
 def ask_resume(
@@ -636,10 +660,17 @@ async def analyze_resume(
             detail="Please upload a PDF file."
         )
 
-    contents = await file.read()
     pdf = None
 
     try:
+        contents = await file.read(MAX_UPLOAD_SIZE + 1)
+
+        if len(contents) > MAX_UPLOAD_SIZE:
+            raise HTTPException(
+                status_code=413,
+                detail="PDF file must not exceed 10 MB."
+            )
+
         if not contents:
             raise HTTPException(
                 status_code=400,

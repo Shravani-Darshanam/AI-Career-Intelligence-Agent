@@ -27,11 +27,32 @@ def client(monkeypatch):
 
 @pytest.fixture
 def auth_headers(client):
-    from tests.test_conversations import register_and_login
+    email = f"resume_analysis_{uuid.uuid4().hex}@example.com"
+    password = "StrongPass123"
 
-    unique_email = f"resume_analysis_{uuid.uuid4().hex}@example.com"
+    registration = client.post(
+        "/auth/register",
+        json={
+            "email": email,
+            "password": password,
+        },
+    )
 
-    return register_and_login(client, unique_email)
+    assert registration.status_code == 201, registration.text
+
+    login = client.post(
+        "/auth/login",
+        json={
+            "email": email,
+            "password": password,
+        },
+    )
+
+    assert login.status_code == 200, login.text
+
+    token = login.json()["access_token"]
+
+    return {"Authorization": f"Bearer {token}"}
 
 
 @pytest.fixture
@@ -40,7 +61,7 @@ def valid_pdf():
     page = document.new_page()
     page.insert_text(
         (72, 72),
-        "Shravani Darshanam\nJava Developer\nSkills: Java, SQL"
+        "Shravani Darshanam\nJava Developer\nSkills: Java, SQL",
     )
 
     pdf_bytes = document.tobytes()
@@ -49,9 +70,7 @@ def valid_pdf():
     return pdf_bytes
 
 
-def test_analyze_resume_requires_authentication(
-    client, valid_pdf
-):
+def test_analyze_resume_requires_authentication(client, valid_pdf):
     response = client.post(
         "/analyze-resume",
         files={
@@ -66,9 +85,7 @@ def test_analyze_resume_requires_authentication(
     assert response.status_code == 401
 
 
-def test_analyze_resume_success(
-    client, auth_headers, valid_pdf
-):
+def test_analyze_resume_success(client, auth_headers, valid_pdf):
     response = client.post(
         "/analyze-resume",
         headers=auth_headers,
@@ -92,9 +109,7 @@ def test_analyze_resume_success(
     assert data["message"] == "Resume analyzed successfully."
 
 
-def test_analyze_resume_rejects_non_pdf(
-    client, auth_headers
-):
+def test_analyze_resume_rejects_non_pdf(client, auth_headers):
     response = client.post(
         "/analyze-resume",
         headers=auth_headers,
@@ -113,9 +128,7 @@ def test_analyze_resume_rejects_non_pdf(
     )
 
 
-def test_analyze_resume_rejects_empty_file(
-    client, auth_headers
-):
+def test_analyze_resume_rejects_empty_file(client, auth_headers):
     response = client.post(
         "/analyze-resume",
         headers=auth_headers,
@@ -134,9 +147,7 @@ def test_analyze_resume_rejects_empty_file(
     )
 
 
-def test_analyze_resume_rejects_invalid_pdf(
-    client, auth_headers
-):
+def test_analyze_resume_rejects_invalid_pdf(client, auth_headers):
     response = client.post(
         "/analyze-resume",
         headers=auth_headers,
@@ -156,7 +167,8 @@ def test_analyze_resume_rejects_invalid_pdf(
 
 
 def test_analyze_resume_rejects_pdf_without_readable_text(
-    client, auth_headers
+    client,
+    auth_headers,
 ):
     document = pymupdf.open()
     document.new_page()
@@ -182,7 +194,10 @@ def test_analyze_resume_rejects_pdf_without_readable_text(
 
 
 def test_analyze_resume_handles_empty_gemini_response(
-    client, auth_headers, valid_pdf, monkeypatch
+    client,
+    auth_headers,
+    valid_pdf,
+    monkeypatch,
 ):
     class EmptyResponse:
         text = None
@@ -215,7 +230,10 @@ def test_analyze_resume_handles_empty_gemini_response(
 
 
 def test_analyze_resume_handles_gemini_failure(
-    client, auth_headers, valid_pdf, monkeypatch
+    client,
+    auth_headers,
+    valid_pdf,
+    monkeypatch,
 ):
     class FakeModels:
         def generate_content(self, model, contents):
@@ -241,4 +259,29 @@ def test_analyze_resume_handles_gemini_failure(
     assert response.status_code == 500
     assert response.json()["detail"] == (
         "Unable to analyze the resume."
+    )
+
+
+def test_analyze_resume_rejects_oversized_pdf(
+    client,
+    auth_headers,
+    monkeypatch,
+):
+    monkeypatch.setattr(main, "MAX_UPLOAD_SIZE", 100)
+
+    response = client.post(
+        "/analyze-resume",
+        headers=auth_headers,
+        files={
+            "file": (
+                "large_resume.pdf",
+                b"A" * 101,
+                "application/pdf",
+            )
+        },
+    )
+
+    assert response.status_code == 413
+    assert response.json()["detail"] == (
+        "PDF file must not exceed 10 MB."
     )

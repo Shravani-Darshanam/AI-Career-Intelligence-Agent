@@ -1,395 +1,389 @@
 
-from types import SimpleNamespace
+import uuid
 
 import pytest
+import pymupdf
 from fastapi.testclient import TestClient
-from langchain_core.messages import HumanMessage, AIMessage
 
-import database
 import main
 
 
-class FakeCareerGraph:
-    """Simulates LangGraph without calling Gemini."""
+def register_and_login(client, email):
+    password = "StrongPass123"
 
-    def __init__(self):
-        self.threads = {}
+    register_response = client.post(
+        "/auth/register",
+        json={"email": email, "password": password},
+    )
+    assert register_response.status_code == 201
 
-    def get_state(self, config):
-        thread_id = config["configurable"]["thread_id"]
-        values = self.threads.get(thread_id, {})
+    login_response = client.post(
+        "/auth/login",
+        json={"email": email, "password": password},
+    )
+    assert login_response.status_code == 200
 
-        return SimpleNamespace(values=values)
-
-    def invoke(self, graph_input, config):
-        thread_id = config["configurable"]["thread_id"]
-
-        existing_values = self.threads.get(thread_id, {})
-        messages = list(existing_values.get("messages", []))
-
-        messages.extend(graph_input.get("messages", []))
-
-        answer = f"Test assistant response to: {graph_input['question']}"
-        messages.append(AIMessage(content=answer))
-
-        updated_values = {
-            **existing_values,
-            **graph_input,
-            "messages": messages,
-            "response": answer,
-        }
-
-        self.threads[thread_id] = updated_values
-
-        return updated_values
+    token = login_response.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
 
 
-class FakeMemory:
-    def __init__(self, fake_graph):
-        self.fake_graph = fake_graph
-
-    def delete_thread(self, thread_id):
-        self.fake_graph.threads.pop(thread_id, None)
+def create_test_pdf(text="Resume: Java, Python, SQL"):
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text((72, 72), text)
+    pdf_bytes = doc.tobytes()
+    doc.close()
+    return pdf_bytes
 
 
 @pytest.fixture
-def client(monkeypatch):
-    # Reset the isolated test database.
-    with database.get_connection() as connection:
-        connection.execute("DELETE FROM conversation_ownership")
-        connection.execute("DELETE FROM users")
-
-    fake_graph = FakeCareerGraph()
-
-    monkeypatch.setattr(main, "career_graph", fake_graph)
-    monkeypatch.setattr(main, "memory", FakeMemory(fake_graph))
-
+def client():
     return TestClient(main.app)
 
 
-def register_and_login(client, email):
-    registration = client.post(
-        "/auth/register",
-        json={
-            "email": email,
-            "password": "StrongPass123",
+@pytest.fixture
+def auth_headers(client):
+    email = f"resume_rag_{uuid.uuid4().hex}@example.com"
+    return register_and_login(client, email)
+
+
+# ---------------- UPLOAD RESUME TESTS ----------------
+
+def test_upload_resume_requires_authentication(client):
+    response = client.post(
+        "/upload-resume",
+        files={
+            "file": (
+                "resume.pdf",
+                create_test_pdf(),
+                "application/pdf",
+            )
         },
     )
-
-    assert registration.status_code == 201
-
-    login = client.post(
-        "/auth/login",
-        json={
-            "email": email,
-            "password": "StrongPass123",
-        },
-    )
-
-    assert login.status_code == 200
-
-    token = login.json()["access_token"]
-
-    return {
-        "Authorization": f"Bearer {token}"
-    }
-
-
-def create_test_conversation(client, headers):
-    response = client.post(
-        "/conversations",
-        headers=headers,
-    )
-
-    assert response.status_code == 201
-
-    return response.json()["thread_id"]
-
-
-def test_create_conversation(client):
-    headers = register_and_login(
-        client, "conversation1@example.com"
-    )
-
-    response = client.post(
-        "/conversations",
-        headers=headers,
-    )
-
-    assert response.status_code == 201
-    assert "thread_id" in response.json()
-
-
-def test_send_message(client):
-    headers = register_and_login(
-        client, "conversation2@example.com"
-    )
-
-    thread_id = create_test_conversation(client, headers)
-
-    response = client.post(
-        f"/conversations/{thread_id}/messages",
-        headers=headers,
-        json={"question": "How should I learn Java?"},
-    )
-
-    assert response.status_code == 200
-    assert response.json()["question"] == "How should I learn Java?"
-    assert "Test assistant response" in response.json()["answer"]
-
-
-def test_list_conversations(client):
-    headers = register_and_login(
-        client, "conversation3@example.com"
-    )
-
-    thread_id = create_test_conversation(client, headers)
-
-    client.post(
-        f"/conversations/{thread_id}/messages",
-        headers=headers,
-        json={"question": "Give me career guidance."},
-    )
-
-    response = client.get(
-        "/conversations",
-        headers=headers,
-    )
-
-    assert response.status_code == 200
-    assert response.json()["total_conversations"] == 1
-    assert response.json()["conversations"][0]["thread_id"] == thread_id
-
-
-def test_get_conversation_history(client):
-    headers = register_and_login(
-        client, "conversation4@example.com"
-    )
-
-    thread_id = create_test_conversation(client, headers)
-
-    client.post(
-        f"/conversations/{thread_id}/messages",
-        headers=headers,
-        json={"question": "What is Python?"},
-    )
-
-    response = client.get(
-        f"/conversations/{thread_id}",
-        headers=headers,
-    )
-
-    assert response.status_code == 200
-    assert response.json()["message_count"] == 2
-    assert response.json()["messages"][0]["content"] == "What is Python?"
-
-
-def test_delete_conversation(client):
-    headers = register_and_login(
-        client, "conversation5@example.com"
-    )
-
-    thread_id = create_test_conversation(client, headers)
-
-    client.post(
-        f"/conversations/{thread_id}/messages",
-        headers=headers,
-        json={"question": "Explain backend development."},
-    )
-
-    response = client.delete(
-        f"/conversations/{thread_id}",
-        headers=headers,
-    )
-
-    assert response.status_code == 200
-
-    history_response = client.get(
-        f"/conversations/{thread_id}",
-        headers=headers,
-    )
-
-    assert history_response.status_code == 404
-
-
-def test_user_cannot_access_another_users_conversation(client):
-    user_one_headers = register_and_login(
-        client, "owner@example.com"
-    )
-
-    user_two_headers = register_and_login(
-        client, "another@example.com"
-    )
-
-    thread_id = create_test_conversation(
-        client, user_one_headers
-    )
-
-    message_response = client.post(
-        f"/conversations/{thread_id}/messages",
-        headers=user_two_headers,
-        json={"question": "Can I access this conversation?"},
-    )
-
-    history_response = client.get(
-        f"/conversations/{thread_id}",
-        headers=user_two_headers,
-    )
-
-    delete_response = client.delete(
-        f"/conversations/{thread_id}",
-        headers=user_two_headers,
-    )
-
-    assert message_response.status_code == 404
-    assert history_response.status_code == 404
-    assert delete_response.status_code == 404
-
-
-def test_users_only_see_their_own_conversations(client):
-    user_one_headers = register_and_login(
-        client, "firstuser@example.com"
-    )
-
-    user_two_headers = register_and_login(
-        client, "seconduser@example.com"
-    )
-
-    first_thread = create_test_conversation(
-        client, user_one_headers
-    )
-
-    second_thread = create_test_conversation(
-        client, user_two_headers
-    )
-
-    client.post(
-        f"/conversations/{first_thread}/messages",
-        headers=user_one_headers,
-        json={"question": "My first conversation."},
-    )
-
-    client.post(
-        f"/conversations/{second_thread}/messages",
-        headers=user_two_headers,
-        json={"question": "My second conversation."},
-    )
-
-    first_response = client.get(
-        "/conversations",
-        headers=user_one_headers,
-    )
-
-    second_response = client.get(
-        "/conversations",
-        headers=user_two_headers,
-    )
-
-    first_ids = [
-        item["thread_id"]
-        for item in first_response.json()["conversations"]
-    ]
-
-    second_ids = [
-        item["thread_id"]
-        for item in second_response.json()["conversations"]
-    ]
-
-    assert first_thread in first_ids
-    assert second_thread not in first_ids
-
-    assert second_thread in second_ids
-    assert first_thread not in second_ids
-
-
-def test_conversation_requires_authentication(client):
-    response = client.post("/conversations")
-
     assert response.status_code == 401
 
 
-def test_empty_conversation_is_not_listed(client):
-    headers = register_and_login(
-        client, "emptyconversation@example.com"
+def test_upload_resume_rejects_non_pdf(client, auth_headers):
+    response = client.post(
+        "/upload-resume",
+        headers=auth_headers,
+        files={"file": ("resume.txt", b"Hello", "text/plain")},
     )
+    assert response.status_code == 400
 
-    create_test_conversation(client, headers)
 
-    response = client.get(
-        "/conversations",
-        headers=headers,
+def test_upload_resume_rejects_empty_file(client, auth_headers):
+    response = client.post(
+        "/upload-resume",
+        headers=auth_headers,
+        files={"file": ("resume.pdf", b"", "application/pdf")},
+    )
+    assert response.status_code == 400
+
+
+def test_upload_resume_rejects_invalid_pdf(client, auth_headers):
+    response = client.post(
+        "/upload-resume",
+        headers=auth_headers,
+        files={
+            "file": (
+                "resume.pdf",
+                b"not a valid pdf",
+                "application/pdf",
+            )
+        },
+    )
+    assert response.status_code == 400
+
+
+def test_upload_resume_success(client, auth_headers):
+    response = client.post(
+        "/upload-resume",
+        headers=auth_headers,
+        files={
+            "file": (
+                "resume.pdf",
+                create_test_pdf(),
+                "application/pdf",
+            )
+        },
     )
 
     assert response.status_code == 200
-    assert response.json()["total_conversations"] == 0
+    data = response.json()
+    assert data["filename"] == "resume.pdf"
+    assert "extracted_text" in data
+    assert "Resume: Java, Python, SQL" in data["extracted_text"]
 
-def test_send_message_preserves_existing_optional_context(client):
-    headers = register_and_login(
-        client, "contextpreservation@example.com"
-    )
 
-    thread_id = create_test_conversation(client, headers)
-
-    first_response = client.post(
-        f"/conversations/{thread_id}/messages",
-        headers=headers,
-        json={
-            "question": "Analyze my career goals.",
-            "job_description": "Java Backend Developer role",
-            "resume_text": "I know Java and SQL.",
-        },
-    )
-
-    assert first_response.status_code == 200
-
-    second_response = client.post(
-        f"/conversations/{thread_id}/messages",
-        headers=headers,
-        json={
-            "question": "What skills should I improve?"
-        },
-    )
-
-    assert second_response.status_code == 200
-
-    saved_context = main.career_graph.threads[thread_id]
-
-    assert saved_context["job_description"] == (
-        "Java Backend Developer role"
-    )
-    assert saved_context["resume_text"] == (
-        "I know Java and SQL."
-    )
-
-def test_send_message_clears_previous_placeholder_context(
-    client, monkeypatch
+def test_upload_resume_rejects_oversized_pdf(
+    client, auth_headers, monkeypatch
 ):
-    headers = register_and_login(
-        client, "placeholdercontext@example.com"
-    )
-
-    thread_id = create_test_conversation(client, headers)
-
-    fake_graph = main.career_graph
-
-    fake_graph.threads[thread_id] = {
-        "messages": [],
-        "question": "Previous question",
-        "response": "Previous response",
-        "job_description": "string",
-        "resume_text": "N/A",
-        "user_id": "test-user",
-    }
+    monkeypatch.setattr(main, "MAX_UPLOAD_SIZE", 100)
 
     response = client.post(
-        f"/conversations/{thread_id}/messages",
-        headers=headers,
-        json={"question": "What should I learn next?"},
+        "/upload-resume",
+        headers=auth_headers,
+        files={
+            "file": (
+                "large_resume.pdf",
+                b"A" * 101,
+                "application/pdf",
+            )
+        },
+    )
+    assert response.status_code == 413
+
+
+# ---------------- INDEX RESUME TESTS ----------------
+
+def test_index_resume_requires_authentication(client):
+    response = client.post(
+        "/index-resume",
+        files={
+            "file": (
+                "resume.pdf",
+                create_test_pdf(),
+                "application/pdf",
+            )
+        },
+    )
+    assert response.status_code == 401
+
+
+def test_index_resume_rejects_non_pdf(client, auth_headers):
+    response = client.post(
+        "/index-resume",
+        headers=auth_headers,
+        files={"file": ("resume.txt", b"Hello", "text/plain")},
+    )
+    assert response.status_code == 400
+
+
+def test_index_resume_rejects_empty_file(client, auth_headers):
+    response = client.post(
+        "/index-resume",
+        headers=auth_headers,
+        files={"file": ("resume.pdf", b"", "application/pdf")},
+    )
+    assert response.status_code == 400
+
+
+def test_index_resume_rejects_invalid_pdf(client, auth_headers):
+    response = client.post(
+        "/index-resume",
+        headers=auth_headers,
+        files={
+            "file": (
+                "resume.pdf",
+                b"not a valid pdf",
+                "application/pdf",
+            )
+        },
+    )
+    assert response.status_code == 400
+
+
+def test_index_resume_success(client, auth_headers, monkeypatch):
+    captured = {}
+
+    def fake_add_documents(chunks, document_id, user_id):
+        captured["chunks"] = chunks
+        captured["document_id"] = document_id
+        captured["user_id"] = user_id
+        return len(chunks)
+
+    monkeypatch.setattr(main, "add_documents", fake_add_documents)
+
+    response = client.post(
+        "/index-resume",
+        headers=auth_headers,
+        files={
+            "file": (
+                "resume.pdf",
+                create_test_pdf(),
+                "application/pdf",
+            )
+        },
     )
 
     assert response.status_code == 200
+    data = response.json()
+    assert data["chunks_indexed"] == len(captured["chunks"])
+    assert data["document_id"] == captured["document_id"]
+    assert data["user_id"] == captured["user_id"]
+    assert captured["chunks"]
 
-    saved_context = fake_graph.threads[thread_id]
 
-    assert saved_context["job_description"] == ""
-    assert saved_context["resume_text"] == ""
+def test_index_resume_rejects_no_readable_text(
+    client, auth_headers, monkeypatch
+):
+    monkeypatch.setattr(main, "split_text", lambda text: [])
+
+    response = client.post(
+        "/index-resume",
+        headers=auth_headers,
+        files={
+            "file": (
+                "resume.pdf",
+                create_test_pdf(),
+                "application/pdf",
+            )
+        },
+    )
+    assert response.status_code == 400
+
+
+def test_index_resume_rejects_empty_chunks(
+    client, auth_headers, monkeypatch
+):
+    monkeypatch.setattr(
+        main,
+        "split_text",
+        lambda text: ["", "   "],
+    )
+
+    response = client.post(
+        "/index-resume",
+        headers=auth_headers,
+        files={
+            "file": (
+                "resume.pdf",
+                create_test_pdf(),
+                "application/pdf",
+            )
+        },
+    )
+    assert response.status_code == 400
+
+
+def test_index_resume_handles_service_failure(
+    client, auth_headers, monkeypatch
+):
+    def raise_error(*args, **kwargs):
+        raise RuntimeError("Vector database error")
+
+    monkeypatch.setattr(main, "add_documents", raise_error)
+
+    response = client.post(
+        "/index-resume",
+        headers=auth_headers,
+        files={
+            "file": (
+                "resume.pdf",
+                create_test_pdf(),
+                "application/pdf",
+            )
+        },
+    )
+    assert response.status_code == 500
+
+
+def test_index_resume_rejects_oversized_pdf(
+    client, auth_headers, monkeypatch
+):
+    monkeypatch.setattr(main, "MAX_UPLOAD_SIZE", 100)
+
+    response = client.post(
+        "/index-resume",
+        headers=auth_headers,
+        files={
+            "file": (
+                "large_resume.pdf",
+                b"A" * 101,
+                "application/pdf",
+            )
+        },
+    )
+    assert response.status_code == 413
+
+
+# ---------------- ASK RESUME TESTS ----------------
+
+def test_ask_resume_requires_authentication(client):
+    response = client.post(
+        "/ask-resume",
+        json={
+            "question": "What skills do I have?",
+            "document_id": "test-document",
+        },
+    )
+    assert response.status_code == 401
+
+
+def test_ask_resume_success(client, auth_headers, monkeypatch):
+    monkeypatch.setattr(
+        main,
+        "answer_with_context",
+        lambda **kwargs: "Your skills include Java and Python.",
+    )
+
+    response = client.post(
+        "/ask-resume",
+        headers=auth_headers,
+        json={
+            "question": "What skills do I have?",
+            "document_id": "test-document",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["answer"] == (
+        "Your skills include Java and Python."
+    )
+
+
+def test_ask_resume_trims_question_and_document_id(
+    client, auth_headers, monkeypatch
+):
+    captured = {}
+
+    def fake_answer_with_context(question, document_id, user_id):
+        captured["question"] = question
+        captured["document_id"] = document_id
+        captured["user_id"] = user_id
+        return "Test answer"
+
+    monkeypatch.setattr(
+        main,
+        "answer_with_context",
+        fake_answer_with_context,
+    )
+
+    response = client.post(
+        "/ask-resume",
+        headers=auth_headers,
+        json={
+            "question": "  What are my skills?  ",
+            "document_id": "  test-document  ",
+        },
+    )
+
+    assert response.status_code == 200
+    assert captured["question"] == "What are my skills?"
+    assert captured["document_id"] == "test-document"
+    assert captured["user_id"]
+
+
+def test_ask_resume_handles_service_failure(
+    client, auth_headers, monkeypatch
+):
+    def raise_error(**kwargs):
+        raise RuntimeError("Retrieval failed")
+
+    monkeypatch.setattr(
+        main,
+        "answer_with_context",
+        raise_error,
+    )
+
+    response = client.post(
+        "/ask-resume",
+        headers=auth_headers,
+        json={
+            "question": "What skills do I have?",
+            "document_id": "test-document",
+        },
+    )
+
+    assert response.status_code == 500

@@ -27,7 +27,8 @@ def add_documents(
         raise ValueError("Document ID cannot be empty.")
 
     valid_chunks = [
-        chunk for chunk in chunks if chunk and chunk.strip()
+        chunk for chunk in chunks
+        if isinstance(chunk, str) and chunk.strip()
     ]
 
     if not valid_chunks:
