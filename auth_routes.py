@@ -7,8 +7,6 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field, field_validator
 
-from slowapi import Limiter
-
 from rate_limiter import limiter
 
 from auth import (
@@ -17,6 +15,7 @@ from auth import (
     create_access_token,
     decode_access_token,
 )
+from config import ACCESS_TOKEN_EXPIRE_MINUTES
 from database import (
     initialize_database,
     create_user,
@@ -27,8 +26,22 @@ from database import (
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
-# HTTP Bearer authentication for Swagger UI
 bearer_scheme = HTTPBearer(auto_error=False)
+
+
+# ---------------- EMAIL VALIDATION ----------------
+
+def normalize_and_validate_email(value: str) -> str:
+    value = value.strip().lower()
+
+    if not re.fullmatch(
+        r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+"
+        r"@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+",
+        value
+    ):
+        raise ValueError("Please provide a valid email address.")
+
+    return value
 
 
 # ---------------- REQUEST MODELS ----------------
@@ -40,16 +53,7 @@ class RegisterRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def validate_email(cls, value):
-        value = value.strip().lower()
-
-        if not re.fullmatch(
-            r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+"
-            r"@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+",
-            value
-        ):
-            raise ValueError("Please provide a valid email address.")
-
-        return value
+        return normalize_and_validate_email(value)
 
 
 class LoginRequest(BaseModel):
@@ -58,8 +62,8 @@ class LoginRequest(BaseModel):
 
     @field_validator("email")
     @classmethod
-    def normalize_email(cls, value):
-        return value.strip().lower()
+    def validate_email(cls, value):
+        return normalize_and_validate_email(value)
 
 
 # ---------------- AUTHENTICATED USER ----------------
@@ -67,7 +71,6 @@ class LoginRequest(BaseModel):
 def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme)
 ):
-
     credentials_error = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Invalid or expired authentication token.",
@@ -77,10 +80,8 @@ def get_current_user(
     if credentials is None:
         raise credentials_error
 
-    token = credentials.credentials
-
     try:
-        payload = decode_access_token(token)
+        payload = decode_access_token(credentials.credentials)
         user_id = payload.get("sub")
 
         if not user_id:
@@ -105,7 +106,6 @@ def register(
     request: Request,
     payload: RegisterRequest
 ):
-
     initialize_database()
 
     hashed_password = hash_password(payload.password)
@@ -136,7 +136,6 @@ def login(
     request: Request,
     payload: LoginRequest
 ):
-
     user = get_user_by_email(payload.email)
 
     if not user or not verify_password(
@@ -154,7 +153,7 @@ def login(
     return {
         "access_token": access_token,
         "token_type": "bearer",
-        "expires_in": 1800,
+        "expires_in": ACCESS_TOKEN_EXPIRE_MINUTES * 60,
     }
 
 
@@ -162,7 +161,6 @@ def login(
 
 @router.get("/me")
 def get_me(current_user: dict = Depends(get_current_user)):
-
     return {
         "user": current_user,
     }

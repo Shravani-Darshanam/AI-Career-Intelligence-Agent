@@ -1,18 +1,36 @@
 
 import sqlite3
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
 DATABASE_PATH = Path(__file__).parent / "users.db"
 
 
+@contextmanager
 def get_connection():
+    """Provide a database connection with automatic cleanup."""
     connection = sqlite3.connect(DATABASE_PATH)
     connection.row_factory = sqlite3.Row
-    return connection
+
+    try:
+        # SQLite foreign-key enforcement is disabled by default.
+        connection.execute("PRAGMA foreign_keys = ON")
+
+        yield connection
+
+        connection.commit()
+
+    except Exception:
+        connection.rollback()
+        raise
+
+    finally:
+        connection.close()
 
 
 def initialize_database():
+    """Create the required database tables and indexes."""
     with get_connection() as connection:
         connection.execute("""
             CREATE TABLE IF NOT EXISTS users (
@@ -41,6 +59,7 @@ def initialize_database():
 
 
 def create_user(email: str, hashed_password: str) -> dict:
+    """Create a user and return their public information."""
     user_id = str(uuid.uuid4())
 
     with get_connection() as connection:
@@ -65,6 +84,7 @@ def create_user(email: str, hashed_password: str) -> dict:
 
 
 def get_user_by_email(email: str):
+    """Find a user by email, including their password hash."""
     with get_connection() as connection:
         row = connection.execute(
             "SELECT * FROM users WHERE email = ?",
@@ -75,6 +95,7 @@ def get_user_by_email(email: str):
 
 
 def get_user_by_id(user_id: str):
+    """Find a user by ID without exposing their password hash."""
     with get_connection() as connection:
         row = connection.execute(
             """
@@ -91,6 +112,7 @@ def get_user_by_id(user_id: str):
 # ---------------- CONVERSATION OWNERSHIP ----------------
 
 def create_conversation_record(thread_id: str, user_id: str):
+    """Associate a conversation with its owner."""
     initialize_database()
 
     with get_connection() as connection:
@@ -104,6 +126,7 @@ def create_conversation_record(thread_id: str, user_id: str):
 
 
 def get_conversation_owner(thread_id: str):
+    """Return the user ID that owns a conversation."""
     initialize_database()
 
     with get_connection() as connection:
@@ -120,6 +143,7 @@ def get_conversation_owner(thread_id: str):
 
 
 def list_user_conversations(user_id: str):
+    """List conversation IDs belonging to a user."""
     initialize_database()
 
     with get_connection() as connection:
@@ -137,6 +161,7 @@ def list_user_conversations(user_id: str):
 
 
 def delete_conversation_record(thread_id: str):
+    """Delete a conversation ownership record."""
     initialize_database()
 
     with get_connection() as connection:

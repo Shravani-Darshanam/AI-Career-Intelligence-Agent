@@ -10,6 +10,7 @@ from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
 import auth_routes
+from auth import hash_password, verify_password
 from rate_limiter import limiter
 
 
@@ -68,17 +69,17 @@ def client(monkeypatch):
     )
 
     app = FastAPI()
-
     app.state.limiter = limiter
     app.add_exception_handler(
         RateLimitExceeded,
         _rate_limit_exceeded_handler,
     )
-
     app.include_router(auth_routes.router)
 
     return TestClient(app)
 
+
+# ---------------- REGISTRATION TESTS ----------------
 
 def test_register_user(client):
     response = client.post(
@@ -130,6 +131,8 @@ def test_short_password_registration(client):
     assert response.status_code == 422
 
 
+# ---------------- LOGIN TESTS ----------------
+
 def test_login_success(client):
     client.post(
         "/auth/register",
@@ -172,6 +175,63 @@ def test_login_wrong_password(client):
     assert response.status_code == 401
 
 
+def test_login_normalizes_email(client):
+    client.post(
+        "/auth/register",
+        json={
+            "email": "test@example.com",
+            "password": "StrongPass123",
+        },
+    )
+
+    response = client.post(
+        "/auth/login",
+        json={
+            "email": "  TEST@EXAMPLE.COM  ",
+            "password": "StrongPass123",
+        },
+    )
+
+    assert response.status_code == 200
+
+
+def test_login_rejects_invalid_email(client):
+    response = client.post(
+        "/auth/login",
+        json={
+            "email": "invalid-email",
+            "password": "StrongPass123",
+        },
+    )
+
+    assert response.status_code == 422
+
+
+def test_login_returns_configured_token_expiry(client):
+    client.post(
+        "/auth/register",
+        json={
+            "email": "expiry@example.com",
+            "password": "StrongPass123",
+        },
+    )
+
+    response = client.post(
+        "/auth/login",
+        json={
+            "email": "expiry@example.com",
+            "password": "StrongPass123",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["expires_in"] == (
+        auth_routes.ACCESS_TOKEN_EXPIRE_MINUTES * 60
+    )
+
+
+# ---------------- AUTHENTICATION TESTS ----------------
+
 def test_auth_me_without_token(client):
     response = client.get("/auth/me")
 
@@ -213,6 +273,22 @@ def test_auth_me_with_invalid_token(client):
     )
 
     assert response.status_code == 401
+
+
+# ---------------- PASSWORD HASHING TESTS ----------------
+
+def test_hash_password_rejects_empty_password():
+    with pytest.raises(ValueError):
+        hash_password("")
+
+
+def test_password_hash_is_not_plain_text():
+    password = "StrongPass123"
+    hashed = hash_password(password)
+
+    assert hashed != password
+    assert verify_password(password, hashed)
+    assert not verify_password("WrongPass123", hashed)
 
 
 # ---------------- RATE LIMIT TESTS ----------------
