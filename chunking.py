@@ -1,13 +1,14 @@
 
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-def split_text(text: str):
+
+def split_text(text: str) -> list[str]:
     """
     Split a long document into smaller overlapping chunks.
     """
 
-    if not text or not text.strip():
-        raise ValueError("Input text cannot be empty.")
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("Input text must be a non-empty string.")
 
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=500,
@@ -18,6 +19,7 @@ def split_text(text: str):
     chunks = splitter.split_text(text)
 
     return chunks
+
 
 if __name__ == "__main__":
 
