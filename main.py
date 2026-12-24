@@ -11,11 +11,15 @@ from fastapi import (
     File,
     HTTPException,
     Depends,
+    Request,
 )
 from google import genai
 from pydantic import BaseModel, Field, field_validator
 from langchain_core.messages import HumanMessage
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
 
+from rate_limiter import limiter
 from chunking import split_text
 from vector_store import add_documents
 from rag_pipeline import answer_with_context
@@ -67,6 +71,13 @@ app = FastAPI(
     title="AI Career Intelligence Agent",
     description="AI-powered career analysis platform",
     version="1.4.0"
+)
+
+app.state.limiter = limiter
+
+app.add_exception_handler(
+    RateLimitExceeded,
+    _rate_limit_exceeded_handler,
 )
 
 app.include_router(auth_router)
@@ -222,7 +233,9 @@ def health_check():
 # ---------------- CREATE CONVERSATION ----------------
 
 @app.post("/conversations", status_code=201)
+@limiter.limit("60/minute")
 def create_conversation(
+    request: Request,
     current_user: dict = Depends(get_current_user)
 ):
     thread_id = uuid.uuid4().hex
@@ -244,9 +257,11 @@ def create_conversation(
 # ---------------- SEND CONVERSATION MESSAGE ----------------
 
 @app.post("/conversations/{thread_id}/messages")
+@limiter.limit("10/minute")
 def send_conversation_message(
+    request: Request,
     thread_id: str,
-    request: ConversationMessageRequest,
+    payload: ConversationMessageRequest,
     current_user: dict = Depends(get_current_user)
 ):
     verify_conversation_owner(
@@ -254,7 +269,7 @@ def send_conversation_message(
         user_id=current_user["id"]
     )
 
-    question = request.question
+    question = payload.question
     config = get_thread_config(thread_id)
 
     try:
@@ -276,7 +291,7 @@ def send_conversation_message(
         ]
 
         for field in optional_fields:
-            new_value = getattr(request, field)
+            new_value = getattr(payload, field)
 
             if new_value is not None:
                 graph_input[field] = new_value
@@ -315,7 +330,9 @@ def send_conversation_message(
 # ---------------- LIST CONVERSATIONS ----------------
 
 @app.get("/conversations")
+@limiter.limit("60/minute")
 def list_conversations(
+    request: Request,
     current_user: dict = Depends(get_current_user)
 ):
     try:
@@ -362,7 +379,9 @@ def list_conversations(
 # ---------------- GET CONVERSATION HISTORY ----------------
 
 @app.get("/conversations/{thread_id}")
+@limiter.limit("60/minute")
 def get_conversation_history(
+    request: Request,
     thread_id: str,
     current_user: dict = Depends(get_current_user)
 ):
@@ -384,7 +403,9 @@ def get_conversation_history(
 # ---------------- DELETE CONVERSATION ----------------
 
 @app.delete("/conversations/{thread_id}")
+@limiter.limit("60/minute")
 def delete_conversation(
+    request: Request,
     thread_id: str,
     current_user: dict = Depends(get_current_user)
 ):
@@ -414,7 +435,9 @@ def delete_conversation(
 # ---------------- RESUME UPLOAD ----------------
 
 @app.post("/upload-resume")
+@limiter.limit("10/minute")
 async def upload_resume(
+    request: Request,
     file: UploadFile = File(...),
     current_user: dict = Depends(get_current_user)
 ):
@@ -472,7 +495,9 @@ async def upload_resume(
 # ---------------- RAG: INDEX RESUME ----------------
 
 @app.post("/index-resume")
+@limiter.limit("10/minute")
 async def index_resume(
+    request: Request,
     file: UploadFile = File(...),
     current_user: dict = Depends(get_current_user)
 ):
@@ -573,14 +598,16 @@ async def index_resume(
 # ---------------- RAG: ASK RESUME ----------------
 
 @app.post("/ask-resume")
+@limiter.limit("10/minute")
 def ask_resume(
-    request: ResumeQuestionRequest,
+    request: Request,
+    payload: ResumeQuestionRequest,
     current_user: dict = Depends(get_current_user)
 ):
     user_id = current_user["id"]
 
-    document_id = request.document_id.strip()
-    question = request.question.strip()
+    document_id = payload.document_id.strip()
+    question = payload.question.strip()
 
     try:
         answer = answer_with_context(
@@ -608,11 +635,13 @@ def ask_resume(
 # ---------------- ASK GEMINI ----------------
 
 @app.post("/ask-ai")
+@limiter.limit("10/minute")
 def ask_ai(
-    request: AIRequest,
+    request: Request,
+    payload: AIRequest,
     current_user: dict = Depends(get_current_user)
 ):
-    if not request.question.strip():
+    if not payload.question.strip():
         raise HTTPException(
             status_code=400,
             detail="Question cannot be empty."
@@ -621,7 +650,7 @@ def ask_ai(
     try:
         response = client.models.generate_content(
             model="gemini-3.5-flash-lite",
-            contents=request.question
+            contents=payload.question
         )
 
         if not response.text:
@@ -631,7 +660,7 @@ def ask_ai(
             )
 
         return {
-            "question": request.question,
+            "question": payload.question,
             "answer": response.text
         }
 
@@ -650,7 +679,9 @@ def ask_ai(
 # ---------------- RESUME ANALYZER ----------------
 
 @app.post("/analyze-resume")
+@limiter.limit("10/minute")
 async def analyze_resume(
+    request: Request,
     file: UploadFile = File(...),
     current_user: dict = Depends(get_current_user)
 ):
@@ -759,11 +790,13 @@ async def analyze_resume(
 # ---------------- JOB DESCRIPTION ANALYZER ----------------
 
 @app.post("/analyze-job")
+@limiter.limit("10/minute")
 def analyze_job(
-    request: JobDescriptionRequest,
+    request: Request,
+    payload: JobDescriptionRequest,
     current_user: dict = Depends(get_current_user)
 ):
-    job_description = request.job_description.strip()
+    job_description = payload.job_description.strip()
 
     if not job_description:
         raise HTTPException(
@@ -797,12 +830,14 @@ def analyze_job(
 # ---------------- SKILL GAP ANALYZER ----------------
 
 @app.post("/analyze-skill-gap")
+@limiter.limit("10/minute")
 def analyze_skill_gap_endpoint(
-    request: SkillGapRequest,
+    request: Request,
+    payload: SkillGapRequest,
     current_user: dict = Depends(get_current_user)
 ):
-    resume_text = request.resume_text.strip()
-    job_description = request.job_description.strip()
+    resume_text = payload.resume_text.strip()
+    job_description = payload.job_description.strip()
 
     if not resume_text:
         raise HTTPException(

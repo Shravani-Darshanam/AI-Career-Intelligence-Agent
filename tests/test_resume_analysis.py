@@ -285,3 +285,38 @@ def test_analyze_resume_rejects_oversized_pdf(
     assert response.json()["detail"] == (
         "PDF file must not exceed 10 MB."
     )
+
+
+def test_analyze_resume_rate_limit(
+    client,
+    auth_headers,
+    valid_pdf,
+):
+    for _ in range(10):
+        response = client.post(
+            "/analyze-resume",
+            headers=auth_headers,
+            files={
+                "file": (
+                    "resume.pdf",
+                    valid_pdf,
+                    "application/pdf",
+                )
+            },
+        )
+
+        assert response.status_code == 200
+
+    response = client.post(
+        "/analyze-resume",
+        headers=auth_headers,
+        files={
+            "file": (
+                "resume.pdf",
+                valid_pdf,
+                "application/pdf",
+            )
+        },
+    )
+
+    assert response.status_code == 429

@@ -172,3 +172,28 @@ def test_analyze_job_handles_service_failure(
     assert response.json()["detail"] == (
         "Unable to analyze the job description."
     )
+
+
+def test_analyze_job_rate_limit(client, auth_headers):
+    for _ in range(10):
+        response = client.post(
+            "/analyze-job",
+            headers=auth_headers,
+            json={
+                "job_description": (
+                    "Java developer with Spring Boot knowledge."
+                )
+            },
+        )
+
+        assert response.status_code == 200
+
+    response = client.post(
+        "/analyze-job",
+        headers=auth_headers,
+        json={
+            "job_description": "Python developer required."
+        },
+    )
+
+    assert response.status_code == 429

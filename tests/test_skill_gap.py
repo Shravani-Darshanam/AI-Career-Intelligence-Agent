@@ -233,3 +233,28 @@ def test_skill_gap_handles_service_failure(
     assert response.json()["detail"] == (
         "Unable to perform skill gap analysis."
     )
+
+
+def test_skill_gap_rate_limit(client, auth_headers):
+    for _ in range(10):
+        response = client.post(
+            "/analyze-skill-gap",
+            headers=auth_headers,
+            json={
+                "resume_text": "Java and SQL",
+                "job_description": "Java developer required.",
+            },
+        )
+
+        assert response.status_code == 200
+
+    response = client.post(
+        "/analyze-skill-gap",
+        headers=auth_headers,
+        json={
+            "resume_text": "Python",
+            "job_description": "Python developer required.",
+        },
+    )
+
+    assert response.status_code == 429

@@ -5,6 +5,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+import pytest
+
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 if str(PROJECT_ROOT) not in sys.path:
@@ -31,3 +33,15 @@ database.DATABASE_PATH = Path(test_database_path)
 atexit.register(
     lambda: Path(test_database_path).unlink(missing_ok=True)
 )
+
+
+# Reset rate-limit counters between tests.
+@pytest.fixture(autouse=True)
+def reset_rate_limits():
+    from rate_limiter import limiter
+
+    limiter.reset()
+
+    yield
+
+    limiter.reset()

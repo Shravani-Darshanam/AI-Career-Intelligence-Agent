@@ -157,3 +157,22 @@ def test_ask_ai_handles_gemini_failure(
     assert response.json()["detail"] == (
         "Unable to process your AI request."
     )
+
+
+def test_ask_ai_rate_limit(client, auth_headers):
+    for _ in range(10):
+        response = client.post(
+            "/ask-ai",
+            headers=auth_headers,
+            json={"question": "What is Java?"},
+        )
+
+        assert response.status_code == 200
+
+    response = client.post(
+        "/ask-ai",
+        headers=auth_headers,
+        json={"question": "Explain Python."},
+    )
+
+    assert response.status_code == 429

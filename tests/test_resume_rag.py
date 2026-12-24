@@ -165,6 +165,39 @@ def test_upload_resume_rejects_oversized_file(
     assert response.status_code == 413
 
 
+def test_upload_resume_rate_limit(client, auth_headers):
+    pdf_content = create_test_pdf()
+
+    for _ in range(10):
+        response = client.post(
+            "/upload-resume",
+            headers=auth_headers,
+            files={
+                "file": (
+                    "resume.pdf",
+                    pdf_content,
+                    "application/pdf"
+                )
+            }
+        )
+
+        assert response.status_code == 200
+
+    response = client.post(
+        "/upload-resume",
+        headers=auth_headers,
+        files={
+            "file": (
+                "resume.pdf",
+                pdf_content,
+                "application/pdf"
+            )
+        }
+    )
+
+    assert response.status_code == 429
+
+
 # ---------------- INDEX RESUME TESTS ----------------
 
 
@@ -340,6 +373,49 @@ def test_index_resume_rejects_oversized_file(
     )
 
     assert response.status_code == 413
+
+
+def test_index_resume_rate_limit(
+    client,
+    auth_headers,
+    monkeypatch
+):
+    monkeypatch.setattr(
+        main,
+        "add_documents",
+        lambda chunks, document_id, user_id: len(chunks)
+    )
+
+    pdf_content = create_test_pdf()
+
+    for _ in range(10):
+        response = client.post(
+            "/index-resume",
+            headers=auth_headers,
+            files={
+                "file": (
+                    "resume.pdf",
+                    pdf_content,
+                    "application/pdf"
+                )
+            }
+        )
+
+        assert response.status_code == 200
+
+    response = client.post(
+        "/index-resume",
+        headers=auth_headers,
+        files={
+            "file": (
+                "resume.pdf",
+                pdf_content,
+                "application/pdf"
+            )
+        }
+    )
+
+    assert response.status_code == 429
 
 
 # ---------------- ASK RESUME TESTS ----------------

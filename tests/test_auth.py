@@ -6,8 +6,11 @@ from datetime import datetime
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
 
 import auth_routes
+from rate_limiter import limiter
 
 
 @pytest.fixture
@@ -65,6 +68,13 @@ def client(monkeypatch):
     )
 
     app = FastAPI()
+
+    app.state.limiter = limiter
+    app.add_exception_handler(
+        RateLimitExceeded,
+        _rate_limit_exceeded_handler,
+    )
+
     app.include_router(auth_routes.router)
 
     return TestClient(app)
@@ -203,3 +213,64 @@ def test_auth_me_with_invalid_token(client):
     )
 
     assert response.status_code == 401
+
+
+# ---------------- RATE LIMIT TESTS ----------------
+
+def test_register_rate_limit(client):
+    for index in range(5):
+        response = client.post(
+            "/auth/register",
+            json={
+                "email": f"rate_limit_{index}_{uuid.uuid4().hex}@example.com",
+                "password": "StrongPass123",
+            },
+        )
+
+        assert response.status_code == 201
+
+    sixth_response = client.post(
+        "/auth/register",
+        json={
+            "email": f"rate_limit_sixth_{uuid.uuid4().hex}@example.com",
+            "password": "StrongPass123",
+        },
+    )
+
+    assert sixth_response.status_code == 429
+
+
+def test_login_rate_limit(client):
+    email = f"login_limit_{uuid.uuid4().hex}@example.com"
+    password = "StrongPass123"
+
+    registration = client.post(
+        "/auth/register",
+        json={
+            "email": email,
+            "password": password,
+        },
+    )
+
+    assert registration.status_code == 201
+
+    for _ in range(5):
+        response = client.post(
+            "/auth/login",
+            json={
+                "email": email,
+                "password": password,
+            },
+        )
+
+        assert response.status_code == 200
+
+    sixth_response = client.post(
+        "/auth/login",
+        json={
+            "email": email,
+            "password": password,
+        },
+    )
+
+    assert sixth_response.status_code == 429

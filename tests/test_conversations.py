@@ -387,3 +387,80 @@ def test_ask_resume_handles_service_failure(
     )
 
     assert response.status_code == 500
+
+
+def test_ask_resume_rate_limit(
+    client, auth_headers, monkeypatch
+):
+    monkeypatch.setattr(
+        main,
+        "answer_with_context",
+        lambda **kwargs: "Mock answer",
+    )
+
+    for _ in range(10):
+        response = client.post(
+            "/ask-resume",
+            headers=auth_headers,
+            json={
+                "question": "What skills do I have?",
+                "document_id": "test-document",
+            },
+        )
+        assert response.status_code == 200
+
+    response = client.post(
+        "/ask-resume",
+        headers=auth_headers,
+        json={
+            "question": "Explain my experience.",
+            "document_id": "test-document",
+        },
+    )
+    assert response.status_code == 429
+
+
+# ---------------- CONVERSATION MESSAGE RATE LIMIT ----------------
+
+def test_conversation_message_rate_limit(
+    client, auth_headers, monkeypatch
+):
+    class FakeState:
+        values = {}
+
+    class FakeCareerGraph:
+        def get_state(self, config):
+            return FakeState()
+
+        def invoke(self, graph_input, config):
+            return {"response": "Mock career advice."}
+
+    monkeypatch.setattr(
+        main,
+        "career_graph",
+        FakeCareerGraph(),
+    )
+
+    create_response = client.post(
+        "/conversations",
+        headers=auth_headers,
+    )
+    assert create_response.status_code == 201
+
+    thread_id = create_response.json()["thread_id"]
+
+    for _ in range(10):
+        response = client.post(
+            f"/conversations/{thread_id}/messages",
+            headers=auth_headers,
+            json={"question": "How can I improve my Java skills?"},
+        )
+        assert response.status_code == 200
+
+    response = client.post(
+        f"/conversations/{thread_id}/messages",
+        headers=auth_headers,
+        json={"question": "How can I improve my SQL skills?"},
+    )
+
+    assert response.status_code == 429

@@ -3,9 +3,13 @@ import re
 import sqlite3
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field, field_validator
+
+from slowapi import Limiter
+
+from rate_limiter import limiter
 
 from auth import (
     hash_password,
@@ -96,15 +100,19 @@ def get_current_user(
 # ---------------- REGISTER ----------------
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)
-def register(request: RegisterRequest):
+@limiter.limit("5/minute")
+def register(
+    request: Request,
+    payload: RegisterRequest
+):
 
     initialize_database()
 
-    hashed_password = hash_password(request.password)
+    hashed_password = hash_password(payload.password)
 
     try:
         user = create_user(
-            email=request.email,
+            email=payload.email,
             hashed_password=hashed_password,
         )
 
@@ -123,12 +131,16 @@ def register(request: RegisterRequest):
 # ---------------- LOGIN ----------------
 
 @router.post("/login")
-def login(request: LoginRequest):
+@limiter.limit("5/minute")
+def login(
+    request: Request,
+    payload: LoginRequest
+):
 
-    user = get_user_by_email(request.email)
+    user = get_user_by_email(payload.email)
 
     if not user or not verify_password(
-        request.password,
+        payload.password,
         user["hashed_password"]
     ):
         raise HTTPException(
