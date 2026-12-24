@@ -1,10 +1,9 @@
 
 import logging
-import os
 import uuid
 
 import pymupdf
-from dotenv import load_dotenv
+from config import GEMINI_API_KEY
 from fastapi import (
     FastAPI,
     UploadFile,
@@ -51,19 +50,9 @@ logger = logging.getLogger(__name__)
 MAX_UPLOAD_SIZE = 10 * 1024 * 1024  # 10 MB
 
 
-# ---------------- ENVIRONMENT ----------------
+# ---------------- GEMINI CLIENT ----------------
 
-load_dotenv()
-
-api_key = os.getenv("GEMINI_API_KEY")
-
-if not api_key:
-    raise ValueError(
-        "GEMINI_API_KEY is missing. Please check your .env file."
-    )
-
-client = genai.Client(api_key=api_key)
-
+client = genai.Client(api_key=GEMINI_API_KEY)
 
 # ---------------- FASTAPI ----------------
 

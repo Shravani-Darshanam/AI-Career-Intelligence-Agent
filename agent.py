@@ -1,29 +1,21 @@
 
-import os
 import sqlite3
 from typing import TypedDict, Literal, Annotated
 
-from dotenv import load_dotenv
 from google import genai
 from langgraph.graph import StateGraph, START, END
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph.message import add_messages
 from langchain_core.messages import AnyMessage, HumanMessage, AIMessage
 
+from config import GEMINI_API_KEY
 from rag_pipeline import answer_with_context
 from job_analysis import analyze_job_description
 from skill_gap import analyze_skill_gap
 
 
-# 1. Load Gemini API key
-load_dotenv()
-
-api_key = os.getenv("GEMINI_API_KEY")
-
-if not api_key:
-    raise ValueError("GEMINI_API_KEY not found in .env file")
-
-client = genai.Client(api_key=api_key)
+# 1. Initialize Gemini using centralized configuration
+client = genai.Client(api_key=GEMINI_API_KEY)
 
 
 # 2. Define agent state
