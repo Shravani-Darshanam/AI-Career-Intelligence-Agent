@@ -19,13 +19,13 @@ ACCESS_TOKEN_EXPIRE_MINUTES = 30
 
 
 # Validate required configuration.
-if not GEMINI_API_KEY:
+if not isinstance(GEMINI_API_KEY, str) or not GEMINI_API_KEY.strip():
     raise RuntimeError(
         "GEMINI_API_KEY is missing. "
         "Please configure it in your environment."
     )
 
-if not JWT_SECRET_KEY:
+if not isinstance(JWT_SECRET_KEY, str) or not JWT_SECRET_KEY.strip():
     raise RuntimeError(
         "JWT_SECRET_KEY is missing. "
         "Please configure it in your environment."
