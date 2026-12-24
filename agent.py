@@ -1,4 +1,5 @@
 
+import os
 import sqlite3
 import time
 from typing import TypedDict, Literal, Annotated
@@ -457,8 +458,9 @@ graph_builder.add_edge("career_assistant", END)
 
 
 # 12. Add persistent SQLite conversation memory
+MEMORY_DB_PATH = os.getenv("MEMORY_DB_PATH", os.path.join(os.path.dirname(__file__), "career_memory.sqlite"))
 sqlite_connection = sqlite3.connect(
-    "career_memory.sqlite",
+    MEMORY_DB_PATH,
     check_same_thread=False
 )
 

@@ -1,4 +1,5 @@
 
+import os
 import sqlite3
 import uuid
 
@@ -6,7 +7,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 
-DATABASE_PATH = Path(__file__).parent / "users.db"
+DATABASE_PATH = Path(os.getenv("DATABASE_PATH", str(Path(__file__).parent / "users.db")))
+DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
 
 
 @contextmanager

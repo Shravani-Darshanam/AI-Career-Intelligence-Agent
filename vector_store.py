@@ -1,13 +1,16 @@
 
+import os
 import uuid
 
 import chromadb
+from pathlib import Path
 
 from embeddings import generate_embedding
 
 
 # Connect to persistent ChromaDB.
-client = chromadb.PersistentClient(path="./chroma_db")
+CHROMA_DB_PATH = os.getenv("CHROMA_DB_PATH", str(Path(__file__).parent / "chroma_db"))
+client = chromadb.PersistentClient(path=CHROMA_DB_PATH)
 
 collection = client.get_or_create_collection(
     name="career_documents",
