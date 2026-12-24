@@ -17,6 +17,9 @@ from skill_gap import analyze_skill_gap
 # 1. Initialize Gemini using centralized configuration
 client = genai.Client(api_key=GEMINI_API_KEY)
 
+# Maximum number of previous messages sent to Gemini
+MAX_HISTORY_MESSAGES = 10
+
 
 # 2. Define agent state
 class CareerState(TypedDict):
@@ -30,17 +33,27 @@ class CareerState(TypedDict):
     messages: Annotated[list[AnyMessage], add_messages]
 
 
-# 3. Classify user intent
+# 3. Get recent conversation history
+def get_recent_history(state: CareerState) -> str:
+    messages = state.get("messages", [])
+
+    # Exclude the latest user message because it is sent separately
+    previous_messages = messages[:-1]
+
+    # Keep only the most recent 10 previous messages
+    recent_messages = previous_messages[-MAX_HISTORY_MESSAGES:]
+
+    return "\n".join(
+        f"{message.type}: {message.content}"
+        for message in recent_messages
+    )
+
+
+# 4. Classify user intent
 def classify_intent(state: CareerState):
 
     question = state["question"]
-
-    previous_messages = state.get("messages", [])[:-1]
-
-    history = "\n".join(
-        f"{message.type}: {message.content}"
-        for message in previous_messages
-    )
+    history = get_recent_history(state)
 
     prompt = f"""
 Classify the user's latest request into exactly ONE category:
@@ -88,7 +101,7 @@ Latest user request:
     return {"intent": intent}
 
 
-# 4. Resume assistant
+# 5. Resume assistant
 def resume_assistant(state: CareerState):
 
     question = state["question"]
@@ -111,7 +124,7 @@ def resume_assistant(state: CareerState):
     }
 
 
-# 5. Job assistant
+# 6. Job assistant
 def job_assistant(state: CareerState):
 
     job_description = state.get("job_description", "")
@@ -133,7 +146,7 @@ def job_assistant(state: CareerState):
     }
 
 
-# 6. Skill gap assistant
+# 7. Skill gap assistant
 def skill_gap_assistant(state: CareerState):
 
     resume_text = state.get("resume_text", "")
@@ -162,17 +175,11 @@ def skill_gap_assistant(state: CareerState):
     }
 
 
-# 7. General career assistant with conversation history
+# 8. General career assistant with conversation history
 def career_assistant(state: CareerState):
 
     question = state["question"]
-
-    previous_messages = state.get("messages", [])[:-1]
-
-    history = "\n".join(
-        f"{message.type}: {message.content}"
-        for message in previous_messages
-    )
+    history = get_recent_history(state)
 
     prompt = f"""
 You are an AI Career Intelligence Assistant.
@@ -205,7 +212,7 @@ Latest user question:
     }
 
 
-# 8. Conditional routing
+# 9. Conditional routing
 def route_by_intent(
     state: CareerState
 ) -> Literal[
@@ -228,7 +235,7 @@ def route_by_intent(
     )
 
 
-# 9. Build LangGraph workflow
+# 10. Build LangGraph workflow
 graph_builder = StateGraph(CareerState)
 
 graph_builder.add_node("classify_intent", classify_intent)
@@ -250,9 +257,8 @@ graph_builder.add_edge("skill_gap_assistant", END)
 graph_builder.add_edge("career_assistant", END)
 
 
-# 10. Add persistent SQLite conversation memory
+# 11. Add persistent SQLite conversation memory
 
-# This database file is created automatically if it doesn't exist.
 sqlite_connection = sqlite3.connect(
     "career_memory.sqlite",
     check_same_thread=False
@@ -265,7 +271,7 @@ career_graph = graph_builder.compile(
 )
 
 
-# 11. Test persistent conversational memory
+# 12. Test persistent conversational memory
 if __name__ == "__main__":
 
     thread_config = {
@@ -274,7 +280,6 @@ if __name__ == "__main__":
         }
     }
 
-    # First conversation message
     first_question = "I am learning Java and Spring Boot."
 
     first_result = career_graph.invoke(
@@ -294,7 +299,6 @@ if __name__ == "__main__":
     print("\nFIRST RESPONSE:")
     print(first_result["response"])
 
-    # Second message in the SAME conversation
     second_question = "What should I learn next?"
 
     second_result = career_graph.invoke(
@@ -308,7 +312,6 @@ if __name__ == "__main__":
     print("\nSECOND RESPONSE:")
     print(second_result["response"])
 
-    # Inspect saved conversation messages
     saved_state = career_graph.get_state(thread_config)
 
     print("\nSAVED CONVERSATION MESSAGE COUNT:")

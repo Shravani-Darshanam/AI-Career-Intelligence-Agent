@@ -174,3 +174,73 @@ def test_career_assistant_empty_response_raises_error(monkeypatch):
             "question": "Hello",
             "messages": [HumanMessage(content="Hello")]
         })
+
+
+def test_classify_intent_limits_history_to_latest_10_messages(monkeypatch):
+    captured = {}
+
+    def fake_generate_content(**kwargs):
+        captured["prompt"] = kwargs["contents"]
+        return SimpleNamespace(text="general")
+
+    monkeypatch.setattr(
+        agent,
+        "client",
+        SimpleNamespace(
+            models=SimpleNamespace(generate_content=fake_generate_content)
+        )
+    )
+
+    messages = [
+        HumanMessage(content=f"PREVIOUS_{i:02d}")
+        for i in range(12)
+    ]
+    messages.append(HumanMessage(content="LATEST_QUESTION"))
+
+    agent.classify_intent({
+        "question": "LATEST_QUESTION",
+        "messages": messages
+    })
+
+    prompt = captured["prompt"]
+
+    assert "PREVIOUS_00" not in prompt
+    assert "PREVIOUS_01" not in prompt
+    assert "PREVIOUS_02" in prompt
+    assert "PREVIOUS_11" in prompt
+    assert "LATEST_QUESTION" in prompt
+
+
+def test_career_assistant_limits_history_to_latest_10_messages(monkeypatch):
+    captured = {}
+
+    def fake_generate_content(**kwargs):
+        captured["prompt"] = kwargs["contents"]
+        return SimpleNamespace(text="Career guidance")
+
+    monkeypatch.setattr(
+        agent,
+        "client",
+        SimpleNamespace(
+            models=SimpleNamespace(generate_content=fake_generate_content)
+        )
+    )
+
+    messages = [
+        HumanMessage(content=f"PREVIOUS_{i:02d}")
+        for i in range(12)
+    ]
+    messages.append(HumanMessage(content="LATEST_QUESTION"))
+
+    agent.career_assistant({
+        "question": "LATEST_QUESTION",
+        "messages": messages
+    })
+
+    prompt = captured["prompt"]
+
+    assert "PREVIOUS_00" not in prompt
+    assert "PREVIOUS_01" not in prompt
+    assert "PREVIOUS_02" in prompt
+    assert "PREVIOUS_11" in prompt
+    assert "LATEST_QUESTION" in prompt
