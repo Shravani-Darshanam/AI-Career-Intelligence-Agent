@@ -12,6 +12,7 @@ from fastapi import (
     Depends,
     Request,
 )
+from fastapi.middleware.cors import CORSMiddleware
 from google import genai
 from pydantic import BaseModel, Field, field_validator
 from langchain_core.messages import HumanMessage
@@ -54,6 +55,7 @@ MAX_UPLOAD_SIZE = 10 * 1024 * 1024  # 10 MB
 
 client = genai.Client(api_key=GEMINI_API_KEY)
 
+
 # ---------------- FASTAPI ----------------
 
 app = FastAPI(
@@ -61,6 +63,22 @@ app = FastAPI(
     description="AI-powered career analysis platform",
     version="1.4.0"
 )
+
+
+# ---------------- CORS CONFIGURATION ----------------
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+# ---------------- RATE LIMITING ----------------
 
 app.state.limiter = limiter
 
