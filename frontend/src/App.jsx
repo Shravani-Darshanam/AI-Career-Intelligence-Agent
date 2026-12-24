@@ -1,9 +1,14 @@
 ﻿
 import { useState } from "react";
 import GoogleSignInButton from "./GoogleSignInButton";
+import CareerAnalysis from "./CareerAnalysis";
+import HistoryPage from "./HistoryPage";
+import SettingsPage from "./SettingsPage";
 import "./App.css";
 
-const API_BASE_URL = "http://127.0.0.1:8000";
+const API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
+const MAX_RESUME_SIZE = 10 * 1024 * 1024;
 
 const navigation = [
   {
@@ -64,6 +69,18 @@ const tools = [
   },
 ];
 
+async function readApiResponse(response) {
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(
+      data.detail || data.message || `Request failed (${response.status}).`
+    );
+  }
+
+  return data;
+}
+
 function AuthScreen({ onAuthenticated }) {
   const [mode, setMode] = useState("login");
   const [email, setEmail] = useState("");
@@ -73,7 +90,6 @@ function AuthScreen({ onAuthenticated }) {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  // Google authentication
   const handleGoogleCredential = async (credential) => {
     setError("");
     setSuccess("");
@@ -82,20 +98,11 @@ function AuthScreen({ onAuthenticated }) {
     try {
       const googleResponse = await fetch(`${API_BASE_URL}/auth/google`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ credential }),
       });
 
-      const googleData = await googleResponse.json();
-
-      if (!googleResponse.ok) {
-        throw new Error(
-          googleData.detail || "Google sign-in failed. Please try again."
-        );
-      }
-
+      const googleData = await readApiResponse(googleResponse);
       const token = googleData.access_token;
 
       if (!token) {
@@ -103,30 +110,18 @@ function AuthScreen({ onAuthenticated }) {
       }
 
       const profileResponse = await fetch(`${API_BASE_URL}/auth/me`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { Authorization: `Bearer ${token}` },
       });
 
-      const profileData = await profileResponse.json();
-
-      if (!profileResponse.ok) {
-        throw new Error(
-          profileData.detail || "Could not retrieve your account."
-        );
-      }
-
+      const profileData = await readApiResponse(profileResponse);
       onAuthenticated(token, profileData.user);
     } catch (err) {
-      setError(
-        err.message || "Unable to sign in with Google. Please try again."
-      );
+      setError(err.message || "Unable to sign in with Google.");
     } finally {
       setGoogleLoading(false);
     }
   };
 
-  // Email/password login and registration
   const handleSubmit = async (event) => {
     event.preventDefault();
 
@@ -149,27 +144,16 @@ function AuthScreen({ onAuthenticated }) {
 
     try {
       if (mode === "register") {
-        const registerResponse = await fetch(
-          `${API_BASE_URL}/auth/register`,
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              email: normalizedEmail,
-              password,
-            }),
-          }
-        );
+        const response = await fetch(`${API_BASE_URL}/auth/register`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: normalizedEmail,
+            password,
+          }),
+        });
 
-        const registerData = await registerResponse.json();
-
-        if (!registerResponse.ok) {
-          throw new Error(
-            registerData.detail || "Registration failed. Please try again."
-          );
-        }
+        await readApiResponse(response);
 
         setMode("login");
         setPassword("");
@@ -179,21 +163,14 @@ function AuthScreen({ onAuthenticated }) {
 
       const loginResponse = await fetch(`${API_BASE_URL}/auth/login`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           email: normalizedEmail,
           password,
         }),
       });
 
-      const loginData = await loginResponse.json();
-
-      if (!loginResponse.ok) {
-        throw new Error(loginData.detail || "Login failed.");
-      }
-
+      const loginData = await readApiResponse(loginResponse);
       const token = loginData.access_token;
 
       if (!token) {
@@ -201,19 +178,10 @@ function AuthScreen({ onAuthenticated }) {
       }
 
       const profileResponse = await fetch(`${API_BASE_URL}/auth/me`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { Authorization: `Bearer ${token}` },
       });
 
-      const profileData = await profileResponse.json();
-
-      if (!profileResponse.ok) {
-        throw new Error(
-          profileData.detail || "Could not retrieve your account."
-        );
-      }
-
+      const profileData = await readApiResponse(profileResponse);
       onAuthenticated(token, profileData.user);
     } catch (err) {
       setError(
@@ -363,47 +331,405 @@ function AuthScreen({ onAuthenticated }) {
   );
 }
 
+function AssistantChat({
+  question,
+  setQuestion,
+  messages,
+  loading,
+  error,
+  onSubmit,
+  onSuggestion,
+  showSuggestions = false,
+}) {
+  return (
+    <section className="assistant-card">
+      <div className="assistant-decoration" />
+
+      <div className="assistant-header">
+        <div className="assistant-title">
+          <div className="assistant-avatar">
+            <span>AI</span>
+          </div>
+          <div>
+            <h3>CareerIQ Assistant</h3>
+            <p>Your AI career companion</p>
+          </div>
+        </div>
+
+        <span className="online-indicator">
+          <span className="pulse-dot" />
+          ONLINE
+        </span>
+      </div>
+
+      <div className="assistant-message">
+        <div className="assistant-message-icon">AI</div>
+        <p>
+          Hello! What would you like to achieve in your career today?
+        </p>
+      </div>
+
+      {messages.length > 0 && (
+        <div
+          className="chat-history"
+          aria-live="polite"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: "12px",
+            margin: "18px 0",
+          }}
+        >
+          {messages.map((message, index) => (
+            <div
+              key={`${index}-${message.role}`}
+              className="assistant-message"
+              style={{
+                marginLeft: message.role === "user" ? "auto" : "0",
+                maxWidth: "90%",
+                background:
+                  message.role === "user"
+                    ? "rgba(100, 116, 255, 0.14)"
+                    : undefined,
+                border:
+                  message.role === "user"
+                    ? "1px solid rgba(100, 116, 255, 0.25)"
+                    : undefined,
+              }}
+            >
+              <div className="assistant-message-icon">
+                {message.role === "user" ? "YOU" : "AI"}
+              </div>
+              <p style={{ whiteSpace: "pre-wrap" }}>{message.content}</p>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {loading && (
+        <div className="assistant-message" role="status">
+          <div className="assistant-message-icon">AI</div>
+          <p>Thinking... Please wait for the response.</p>
+        </div>
+      )}
+
+      {error && (
+        <div className="auth-message auth-error" role="alert">
+          {error}
+        </div>
+      )}
+
+      {showSuggestions && (
+        <div className="suggestion-list">
+          <button
+            type="button"
+            onClick={() =>
+              onSuggestion(
+                "How should I prepare for a software developer role?"
+              )
+            }
+          >
+            How should I prepare for a software developer role?
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onSuggestion("What skills should I learn next?")}
+          >
+            What skills should I learn next?
+          </button>
+        </div>
+      )}
+
+      <form className="assistant-form" onSubmit={onSubmit}>
+        <input
+          type="text"
+          value={question}
+          onChange={(event) => setQuestion(event.target.value)}
+          placeholder="Ask anything about your career..."
+          aria-label="Ask your career assistant"
+          maxLength={5000}
+          disabled={loading}
+        />
+        <button
+          type="submit"
+          aria-label="Send question"
+          disabled={loading || !question.trim()}
+        >
+          {loading ? "..." : "→"}
+        </button>
+      </form>
+
+      <p className="assistant-note">
+        {loading
+          ? "Your question is being processed by the AI assistant."
+          : "Powered by your CareerIQ AI backend."}
+      </p>
+    </section>
+  );
+}
+
 function App() {
   const [token, setToken] = useState("");
   const [user, setUser] = useState(null);
   const [activePage, setActivePage] = useState("Dashboard");
   const [resumeFile, setResumeFile] = useState("");
+  const [resumeDocumentId, setResumeDocumentId] = useState("");
+  const [resumePages, setResumePages] = useState(0);
+  const [resumeChunks, setResumeChunks] = useState(0);
+  const [resumeUploading, setResumeUploading] = useState(false);
+  const [resumeAnalyzing, setResumeAnalyzing] = useState(false);
+  const [resumeUploadError, setResumeUploadError] = useState("");
+  const [resumeUploadMessage, setResumeUploadMessage] = useState("");
+  const [resumeAnalysis, setResumeAnalysis] = useState("");
   const [question, setQuestion] = useState("");
+
+  const [threadId, setThreadId] = useState("");
+  const [messages, setMessages] = useState([]);
+  const [chatLoading, setChatLoading] = useState(false);
+  const [chatError, setChatError] = useState("");
+
+  const clearResumeState = () => {
+    setResumeFile("");
+    setResumeDocumentId("");
+    setResumePages(0);
+    setResumeChunks(0);
+    setResumeUploading(false);
+    setResumeAnalyzing(false);
+    setResumeUploadError("");
+    setResumeUploadMessage("");
+    setResumeAnalysis("");
+  };
 
   const handleAuthenticated = (accessToken, authenticatedUser) => {
     setToken(accessToken);
     setUser(authenticatedUser);
     setActivePage("Dashboard");
+    clearResumeState();
+    setThreadId("");
+    setMessages([]);
+    setChatError("");
   };
 
   const handleLogout = () => {
     setToken("");
     setUser(null);
     setActivePage("Dashboard");
-    setResumeFile("");
+    clearResumeState();
     setQuestion("");
+    setThreadId("");
+    setMessages([]);
+    setChatError("");
+    setChatLoading(false);
   };
 
-  const handleQuestionSubmit = (event) => {
-    event.preventDefault();
-
-    if (!question.trim()) return;
-
+  const handleOpenConversation = (selectedThreadId, selectedMessages) => {
+    setThreadId(selectedThreadId);
+    setMessages(selectedMessages);
+    setQuestion("");
+    setChatError("");
+    setChatLoading(false);
     setActivePage("AI Career Assistant");
   };
 
-  const handleResumeUpload = (event) => {
+  const handleQuestionSubmit = async (event) => {
+    event.preventDefault();
+
+    const trimmedQuestion = question.trim();
+
+    if (!trimmedQuestion || chatLoading) return;
+
+    if (!token) {
+      setChatError("Your session has expired. Please sign in again.");
+      return;
+    }
+
+    setActivePage("AI Career Assistant");
+    setChatError("");
+    setChatLoading(true);
+
+    try {
+      let activeThreadId = threadId;
+
+      if (!activeThreadId) {
+        const createResponse = await fetch(`${API_BASE_URL}/conversations`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+        });
+
+        const createData = await readApiResponse(createResponse);
+
+        if (!createData.thread_id) {
+          throw new Error("The server did not return a conversation ID.");
+        }
+
+        activeThreadId = createData.thread_id;
+        setThreadId(activeThreadId);
+      }
+
+      const messageResponse = await fetch(
+        `${API_BASE_URL}/conversations/${encodeURIComponent(
+          activeThreadId
+        )}/messages`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            question: trimmedQuestion,
+            ...(resumeDocumentId
+              ? { document_id: resumeDocumentId }
+              : {}),
+          }),
+        }
+      );
+
+      const messageData = await readApiResponse(messageResponse);
+
+      if (typeof messageData.answer !== "string") {
+        throw new Error("The AI service returned an unexpected response.");
+      }
+
+      setMessages((previousMessages) => [
+        ...previousMessages,
+        { role: "user", content: trimmedQuestion },
+        { role: "assistant", content: messageData.answer },
+      ]);
+
+      setQuestion("");
+    } catch (err) {
+      setChatError(
+        err.message ||
+          "Unable to get an AI response. Please check the backend and try again."
+      );
+    } finally {
+      setChatLoading(false);
+    }
+  };
+
+  const handleResumeUpload = async (event) => {
     const file = event.target.files?.[0];
 
     if (!file) return;
 
-    if (file.type !== "application/pdf") {
-      alert("Please select a PDF file.");
-      event.target.value = "";
+    const inputElement = event.target;
+    const isPdf =
+      file.type === "application/pdf" ||
+      file.name.toLowerCase().endsWith(".pdf");
+
+    if (!isPdf) {
+      setResumeUploadError("Please select a PDF file.");
+      inputElement.value = "";
       return;
     }
 
-    setResumeFile(file.name);
+    if (file.size > MAX_RESUME_SIZE) {
+      setResumeUploadError("The PDF must be 10 MB or smaller.");
+      inputElement.value = "";
+      return;
+    }
+
+    if (!token) {
+      setResumeUploadError("Please sign in again before uploading a resume.");
+      inputElement.value = "";
+      return;
+    }
+
+    setActivePage("Resume Analyzer");
+    setResumeUploading(true);
+    setResumeAnalyzing(false);
+    setResumeUploadError("");
+    setResumeUploadMessage("Uploading and indexing your resume...");
+    setResumeAnalysis("");
+    setResumeDocumentId("");
+    setResumePages(0);
+    setResumeChunks(0);
+
+    try {
+      const indexFormData = new FormData();
+      indexFormData.append("file", file);
+
+      const indexResponse = await fetch(`${API_BASE_URL}/index-resume`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+        body: indexFormData,
+      });
+
+      const indexData = await readApiResponse(indexResponse);
+
+      if (!indexData.document_id) {
+        throw new Error("The server did not return a resume document ID.");
+      }
+
+      setResumeFile(indexData.filename || file.name);
+      setResumeDocumentId(indexData.document_id);
+      setResumePages(indexData.total_pages || 0);
+      setResumeChunks(indexData.chunks_indexed || 0);
+      setResumeUploadMessage(
+        "Resume indexed successfully. Preparing your analysis..."
+      );
+
+      setResumeAnalyzing(true);
+
+      const analysisFormData = new FormData();
+      analysisFormData.append("file", file);
+
+      try {
+        const analysisResponse = await fetch(
+          `${API_BASE_URL}/analyze-resume`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+            body: analysisFormData,
+          }
+        );
+
+        const analysisData = await readApiResponse(analysisResponse);
+
+        if (typeof analysisData.analysis !== "string") {
+          throw new Error("The analysis service returned an unexpected response.");
+        }
+
+        setResumeAnalysis(analysisData.analysis);
+        setResumeUploadMessage(
+          "Your resume has been indexed and analyzed successfully."
+        );
+      } catch (analysisError) {
+        setResumeUploadError(
+          `Your resume was indexed, but analysis could not be completed: ${
+            analysisError.message || "Please try again."
+          }`
+        );
+        setResumeUploadMessage(
+          "Your resume is indexed and can now be used in AI Career Assistant."
+        );
+      } finally {
+        setResumeAnalyzing(false);
+      }
+    } catch (err) {
+      setResumeUploadError(
+        err.message ||
+          "Unable to upload your resume. Please check the backend and try again."
+      );
+      setResumeUploadMessage("");
+      setResumeFile("");
+      setResumeDocumentId("");
+      setResumePages(0);
+      setResumeChunks(0);
+      setResumeAnalysis("");
+    } finally {
+      setResumeUploading(false);
+      inputElement.value = "";
+    }
   };
 
   if (!token || !user) {
@@ -553,12 +879,26 @@ function App() {
                   <span>Resume status</span>
                   <span className="stat-icon">CV</span>
                 </div>
-                <strong>{resumeFile ? "Selected" : "Not uploaded"}</strong>
+                <strong>
+                  {resumeUploading
+                    ? "Uploading"
+                    : resumeDocumentId
+                      ? "Indexed"
+                      : "Not uploaded"}
+                </strong>
                 <p title={resumeFile}>
                   {resumeFile || "Upload your resume to get started"}
                 </p>
                 <div className="stat-line">
-                  <span style={{ width: resumeFile ? "100%" : "12%" }} />
+                  <span
+                    style={{
+                      width: resumeDocumentId
+                        ? "100%"
+                        : resumeUploading
+                          ? "55%"
+                          : "12%",
+                    }}
+                  />
                 </div>
               </article>
 
@@ -619,6 +959,7 @@ function App() {
                         accept=".pdf,application/pdf"
                         onChange={handleResumeUpload}
                         hidden
+                        disabled={resumeUploading || resumeAnalyzing}
                       />
                     </label>
                   ) : (
@@ -641,69 +982,16 @@ function App() {
               </div>
             </section>
 
-            <section className="assistant-card">
-              <div className="assistant-decoration" />
-              <div className="assistant-header">
-                <div className="assistant-title">
-                  <div className="assistant-avatar">
-                    <span>AI</span>
-                  </div>
-                  <div>
-                    <h3>CareerIQ Assistant</h3>
-                    <p>Your AI career companion</p>
-                  </div>
-                </div>
-
-                <span className="online-indicator">
-                  <span className="pulse-dot" />
-                  ONLINE
-                </span>
-              </div>
-
-              <div className="assistant-message">
-                <div className="assistant-message-icon">AI</div>
-                <p>
-                  Hello! What would you like to achieve in your career today?
-                </p>
-              </div>
-
-              <div className="suggestion-list">
-                <button
-                  onClick={() =>
-                    setQuestion(
-                      "How should I prepare for a software developer role?"
-                    )
-                  }
-                >
-                  How should I prepare for a software developer role?
-                </button>
-
-                <button
-                  onClick={() =>
-                    setQuestion("What skills should I learn next?")
-                  }
-                >
-                  What skills should I learn next?
-                </button>
-              </div>
-
-              <form className="assistant-form" onSubmit={handleQuestionSubmit}>
-                <input
-                  type="text"
-                  value={question}
-                  onChange={(event) => setQuestion(event.target.value)}
-                  placeholder="Ask anything about your career..."
-                  aria-label="Ask your career assistant"
-                />
-                <button type="submit" aria-label="Send question">
-                  →
-                </button>
-              </form>
-
-              <p className="assistant-note">
-                Authentication connected. AI responses will be connected next.
-              </p>
-            </section>
+            <AssistantChat
+              question={question}
+              setQuestion={setQuestion}
+              messages={messages}
+              loading={chatLoading}
+              error={chatError}
+              onSubmit={handleQuestionSubmit}
+              onSuggestion={(suggestion) => setQuestion(suggestion)}
+              showSuggestions
+            />
 
             <section className="section-heading">
               <div>
@@ -749,47 +1037,167 @@ function App() {
             <div className="placeholder-orb">IQ</div>
             <div className="eyebrow">CAREERIQ WORKSPACE</div>
             <h1>{activePage}</h1>
-            <p>
-              This workspace is being prepared. Its functionality will be
-              connected to the AI Career Intelligence Agent backend.
-            </p>
 
-            {activePage === "Resume Analyzer" && (
-              <div className="upload-panel">
-                <div className="upload-symbol">PDF</div>
-                <h3>Upload your resume</h3>
-                <p>Select a PDF file to get started.</p>
-                <label className="primary-button upload-action">
-                  Choose your PDF resume
-                  <input
-                    type="file"
-                    accept=".pdf,application/pdf"
-                    hidden
-                    onChange={handleResumeUpload}
-                  />
-                </label>
-                {resumeFile && (
-                  <p className="selected-file">Selected: {resumeFile}</p>
-                )}
-              </div>
+            {activePage === "History" && (
+              <HistoryPage
+                token={token}
+                API_BASE_URL={API_BASE_URL}
+                onOpenConversation={handleOpenConversation}
+              />
+            )}
+
+            {activePage === "Settings" && (
+              <SettingsPage
+                user={user}
+                onLogout={handleLogout}
+              />
             )}
 
             {activePage === "AI Career Assistant" && (
-              <form
-                className="assistant-form placeholder-form"
-                onSubmit={handleQuestionSubmit}
-              >
-                <input
-                  value={question}
-                  onChange={(event) => setQuestion(event.target.value)}
-                  placeholder="Ask anything about your career..."
-                  aria-label="Ask your career assistant"
+              <>
+                <p>
+                  Ask questions about career paths, software development,
+                  technical skills, interviews, and professional growth.
+                  {resumeDocumentId
+                    ? " Your indexed resume is available as context for resume-related questions."
+                    : " Upload your resume in Resume Analyzer to enable resume-specific questions."}
+                </p>
+
+                <AssistantChat
+                  question={question}
+                  setQuestion={setQuestion}
+                  messages={messages}
+                  loading={chatLoading}
+                  error={chatError}
+                  onSubmit={handleQuestionSubmit}
+                  onSuggestion={(suggestion) => setQuestion(suggestion)}
                 />
-                <button type="submit" aria-label="Send question">
-                  →
-                </button>
-              </form>
+              </>
             )}
+
+            {activePage === "Resume Analyzer" && (
+              <>
+                <p>
+                  Upload a text-based PDF resume to index it and generate an AI
+                  analysis.
+                </p>
+
+                <div className="upload-panel">
+                  <div className="upload-symbol">PDF</div>
+                  <h3>Upload your resume</h3>
+                  <p>PDF files up to 10 MB are supported.</p>
+
+                  <label className="primary-button upload-action">
+                    {resumeUploading
+                      ? "Uploading..."
+                      : resumeAnalyzing
+                        ? "Analyzing..."
+                        : "Choose your PDF resume"}
+                    <input
+                      type="file"
+                      accept=".pdf,application/pdf"
+                      hidden
+                      onChange={handleResumeUpload}
+                      disabled={resumeUploading || resumeAnalyzing}
+                    />
+                  </label>
+
+                  {resumeFile && (
+                    <p className="selected-file">
+                      Uploaded: {resumeFile}
+                    </p>
+                  )}
+
+                  {resumeUploading && (
+                    <p className="auth-message" role="status">
+                      Uploading and indexing your resume. Please wait...
+                    </p>
+                  )}
+
+                  {resumeAnalyzing && (
+                    <p className="auth-message" role="status">
+                      Your resume is indexed. AI analysis is in progress...
+                    </p>
+                  )}
+
+                  {resumeUploadMessage && (
+                    <p className="auth-message auth-success" role="status">
+                      {resumeUploadMessage}
+                    </p>
+                  )}
+
+                  {resumeUploadError && (
+                    <p className="auth-message auth-error" role="alert">
+                      {resumeUploadError}
+                    </p>
+                  )}
+
+                  {resumeDocumentId && (
+                    <div className="resume-index-details">
+                      <p>Indexing details</p>
+                      <p>Pages: {resumePages}</p>
+                      <p>Text chunks indexed: {resumeChunks}</p>
+                      <p>Document ID: {resumeDocumentId}</p>
+                    </div>
+                  )}
+                </div>
+
+                {resumeAnalysis && (
+                  <div className="assistant-card resume-analysis-card">
+                    <div className="assistant-header">
+                      <div className="assistant-title">
+                        <div className="assistant-avatar">
+                          <span>AI</span>
+                        </div>
+                        <div>
+                          <h3>Resume Analysis</h3>
+                          <p>AI-generated feedback based on your PDF</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div
+                      className="resume-analysis-content"
+                      style={{ whiteSpace: "pre-wrap", lineHeight: 1.7 }}
+                    >
+                      {resumeAnalysis}
+                    </div>
+                  </div>
+                )}
+
+                {resumeDocumentId && (
+                  <button
+                    className="back-button"
+                    onClick={() => setActivePage("AI Career Assistant")}
+                  >
+                    Ask AI about this resume →
+                  </button>
+                )}
+              </>
+            )}
+
+            {(activePage === "Job Analysis" ||
+              activePage === "Skill Gap Analysis") && (
+              <CareerAnalysis
+                activePage={activePage}
+                token={token}
+                resumeDocumentId={resumeDocumentId}
+                API_BASE_URL={API_BASE_URL}
+                onNavigate={setActivePage}
+              />
+            )}
+
+            {activePage !== "AI Career Assistant" &&
+              activePage !== "Resume Analyzer" &&
+              activePage !== "Job Analysis" &&
+              activePage !== "Skill Gap Analysis" &&
+              activePage !== "History" &&
+              activePage !== "Settings" && (
+                <p>
+                  This workspace will be connected to the relevant CareerIQ
+                  backend functionality.
+                </p>
+              )}
 
             <button
               className="back-button"
@@ -805,3 +1213,5 @@ function App() {
 }
 
 export default App;
+
+

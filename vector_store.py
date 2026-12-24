@@ -87,13 +87,53 @@ def add_documents(
     return len(ids)
 
 
+def get_document_text(
+    document_id: str,
+    user_id: str
+) -> str:
+    """Retrieve all chunks of a user's document in original order."""
+
+    if not user_id or not user_id.strip():
+        raise ValueError("User ID cannot be empty.")
+
+    if not document_id or not document_id.strip():
+        raise ValueError("Document ID cannot be empty.")
+
+    records = collection.get(
+        where={
+            "$and": [
+                {"user_id": user_id},
+                {"document_id": document_id}
+            ]
+        },
+        include=["documents", "metadatas"]
+    )
+
+    documents = records.get("documents") or []
+    metadatas = records.get("metadatas") or []
+
+    if not documents:
+        return ""
+
+    ordered_chunks = sorted(
+        zip(documents, metadatas),
+        key=lambda item: item[1].get("chunk_index", 0)
+    )
+
+    return "\n\n".join(
+        document.strip()
+        for document, _ in ordered_chunks
+        if document and document.strip()
+    )
+
+
 def search_documents(
     question: str,
     document_id: str,
     user_id: str,
     n_results: int = 3
 ):
-    """Retrieve chunks belonging to a specific user and document."""
+    """Retrieve relevant chunks belonging to a specific user and document."""
 
     if not question or not question.strip():
         raise ValueError("Search question cannot be empty.")

@@ -21,7 +21,7 @@ from slowapi.errors import RateLimitExceeded
 
 from rate_limiter import limiter
 from chunking import split_text
-from vector_store import add_documents
+from vector_store import add_documents, get_document_text
 from rag_pipeline import answer_with_context
 from job_analysis import analyze_job_description
 from skill_gap import analyze_skill_gap
@@ -113,9 +113,8 @@ class JobDescriptionRequest(BaseModel):
 
 
 class SkillGapRequest(BaseModel):
-    resume_text: str = Field(min_length=1, max_length=20000)
+    document_id: str = Field(min_length=1, max_length=100)
     job_description: str = Field(min_length=1, max_length=15000)
-
 
 class ResumeQuestionRequest(BaseModel):
     document_id: str = Field(min_length=1, max_length=100)
@@ -841,13 +840,13 @@ def analyze_skill_gap_endpoint(
     payload: SkillGapRequest,
     current_user: dict = Depends(get_current_user)
 ):
-    resume_text = payload.resume_text.strip()
+    document_id = payload.document_id.strip()
     job_description = payload.job_description.strip()
 
-    if not resume_text:
+    if not document_id:
         raise HTTPException(
             status_code=400,
-            detail="Resume text cannot be empty."
+            detail="Document ID cannot be empty."
         )
 
     if not job_description:
@@ -857,6 +856,19 @@ def analyze_skill_gap_endpoint(
         )
 
     try:
+        # Retrieve the complete resume using the authenticated user's ID.
+        resume_text = get_document_text(
+            document_id=document_id,
+            user_id=current_user["id"]
+        )
+
+        if not resume_text:
+            raise HTTPException(
+                status_code=404,
+                detail="Resume not found. Please upload and index your resume again."
+            )
+
+        # Compare the retrieved resume against the job description.
         analysis = analyze_skill_gap(
             resume_text=resume_text,
             job_description=job_description
@@ -866,6 +878,9 @@ def analyze_skill_gap_endpoint(
             "skill_gap_analysis": analysis,
             "message": "Skill gap analysis completed successfully."
         }
+
+    except HTTPException:
+        raise
 
     except ValueError as e:
         raise HTTPException(

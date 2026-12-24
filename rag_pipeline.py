@@ -1,4 +1,6 @@
 
+import time
+
 from google import genai
 
 from config import GEMINI_API_KEY
@@ -7,6 +9,78 @@ from vector_store import search_documents
 
 # Initialize Gemini client using centralized configuration.
 client = genai.Client(api_key=GEMINI_API_KEY)
+
+MODEL_NAME = "gemini-3.5-flash-lite"
+
+MAX_ATTEMPTS = 3
+
+RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+
+
+def generate_answer(prompt: str):
+    """Generate Gemini content with retries for temporary errors."""
+
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+
+        try:
+
+            return client.models.generate_content(
+                model=MODEL_NAME,
+                contents=prompt
+            )
+
+        except Exception as error:
+
+            status = (
+                getattr(error, "code", None)
+                or getattr(error, "status_code", None)
+            )
+
+            try:
+                status_code = int(status)
+            except (TypeError, ValueError):
+                status_code = None
+
+            error_text = str(error).upper()
+
+            is_retryable = (
+                status_code in RETRYABLE_STATUS_CODES
+                or any(
+                    marker in error_text
+                    for marker in (
+                        "429",
+                        "500",
+                        "502",
+                        "503",
+                        "504",
+                        "UNAVAILABLE",
+                        "RESOURCE_EXHAUSTED",
+                        "INTERNAL"
+                    )
+                )
+            )
+
+            if not is_retryable or attempt == MAX_ATTEMPTS:
+
+                print(
+                    f"Gemini answer generation failed "
+                    f"after {attempt} attempt(s):",
+                    repr(error)
+                )
+
+                raise
+
+            delay = 1.5 * attempt
+
+            print(
+                f"Temporary Gemini error. "
+                f"Retrying in {delay} seconds "
+                f"(attempt {attempt}/{MAX_ATTEMPTS})."
+            )
+
+            time.sleep(delay)
+
+    raise RuntimeError("Gemini answer generation failed.")
 
 
 def answer_with_context(
@@ -64,10 +138,7 @@ Question:
 Answer:
 """
 
-    response = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
-        contents=prompt
-    )
+    response = generate_answer(prompt)
 
     if not response.text:
         raise RuntimeError("Gemini returned an empty response.")
