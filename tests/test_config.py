@@ -5,6 +5,9 @@ import dotenv
 import pytest
 
 
+VALID_JWT_SECRET = "test-jwt-secret-that-is-at-least-32-bytes-long"
+
+
 def reload_config(monkeypatch, gemini_key, jwt_key):
     # Prevent tests from loading the real .env file.
     monkeypatch.setattr(dotenv, "load_dotenv", lambda: None)
@@ -27,11 +30,11 @@ def test_config_loads_valid_environment_variables(monkeypatch):
     config = reload_config(
         monkeypatch,
         "test-gemini-key",
-        "test-jwt-secret"
+        VALID_JWT_SECRET,
     )
 
     assert config.GEMINI_API_KEY == "test-gemini-key"
-    assert config.JWT_SECRET_KEY == "test-jwt-secret"
+    assert config.JWT_SECRET_KEY == VALID_JWT_SECRET
     assert config.JWT_ALGORITHM == "HS256"
     assert config.ACCESS_TOKEN_EXPIRE_MINUTES == 30
 
@@ -46,7 +49,7 @@ def test_config_rejects_missing_gemini_key(monkeypatch, invalid_value):
         reload_config(
             monkeypatch,
             invalid_value,
-            "test-jwt-secret"
+            VALID_JWT_SECRET,
         )
 
 
@@ -60,5 +63,18 @@ def test_config_rejects_missing_jwt_key(monkeypatch, invalid_value):
         reload_config(
             monkeypatch,
             "test-gemini-key",
-            invalid_value
+            invalid_value,
+        )
+
+
+@pytest.mark.parametrize("weak_secret", [
+    "short-secret",
+    "a" * 31,
+])
+def test_config_rejects_weak_jwt_secret(monkeypatch, weak_secret):
+    with pytest.raises(RuntimeError, match="32 bytes"):
+        reload_config(
+            monkeypatch,
+            "test-gemini-key",
+            weak_secret,
         )

@@ -30,3 +30,9 @@ if not isinstance(JWT_SECRET_KEY, str) or not JWT_SECRET_KEY.strip():
         "JWT_SECRET_KEY is missing. "
         "Please configure it in your environment."
     )
+
+if len(JWT_SECRET_KEY.encode("utf-8")) < 32:
+    raise RuntimeError(
+        "JWT_SECRET_KEY must be at least 32 bytes long. "
+        "Please configure a stronger secret."
+    )

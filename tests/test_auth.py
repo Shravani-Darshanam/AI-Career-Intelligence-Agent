@@ -1,8 +1,9 @@
 
 import sqlite3
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
+import jwt
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -11,6 +12,7 @@ from slowapi.errors import RateLimitExceeded
 
 import auth_routes
 from auth import hash_password, verify_password
+from config import JWT_SECRET_KEY, JWT_ALGORITHM
 from rate_limiter import limiter
 
 
@@ -234,7 +236,6 @@ def test_login_returns_configured_token_expiry(client):
 
 def test_auth_me_without_token(client):
     response = client.get("/auth/me")
-
     assert response.status_code == 401
 
 
@@ -270,6 +271,78 @@ def test_auth_me_with_invalid_token(client):
     response = client.get(
         "/auth/me",
         headers={"Authorization": "Bearer invalid-token"},
+    )
+
+    assert response.status_code == 401
+
+
+def test_auth_me_rejects_expired_token(client):
+    token = jwt.encode(
+        {
+            "sub": str(uuid.uuid4()),
+            "iat": datetime.now(timezone.utc) - timedelta(minutes=5),
+            "exp": datetime.now(timezone.utc) - timedelta(minutes=1),
+        },
+        JWT_SECRET_KEY,
+        algorithm=JWT_ALGORITHM,
+    )
+
+    response = client.get(
+        "/auth/me",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 401
+
+
+def test_auth_me_rejects_wrong_signing_secret(client):
+    token = jwt.encode(
+        {
+            "sub": str(uuid.uuid4()),
+            "exp": datetime.now(timezone.utc) + timedelta(minutes=5),
+        },
+        "incorrect-test-secret-that-is-at-least-32-bytes-long",
+        algorithm=JWT_ALGORITHM,
+    )
+
+    response = client.get(
+        "/auth/me",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 401
+
+
+def test_auth_me_rejects_token_without_subject(client):
+    token = jwt.encode(
+        {
+            "exp": datetime.now(timezone.utc) + timedelta(minutes=5),
+        },
+        JWT_SECRET_KEY,
+        algorithm=JWT_ALGORITHM,
+    )
+
+    response = client.get(
+        "/auth/me",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 401
+
+
+def test_auth_me_rejects_deleted_user(client):
+    token = jwt.encode(
+        {
+            "sub": str(uuid.uuid4()),
+            "exp": datetime.now(timezone.utc) + timedelta(minutes=5),
+        },
+        JWT_SECRET_KEY,
+        algorithm=JWT_ALGORITHM,
+    )
+
+    response = client.get(
+        "/auth/me",
+        headers={"Authorization": f"Bearer {token}"},
     )
 
     assert response.status_code == 401
