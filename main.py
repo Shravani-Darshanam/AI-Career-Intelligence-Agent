@@ -125,7 +125,6 @@ class ResumeQuestionRequest(BaseModel):
 class ConversationMessageRequest(BaseModel):
     question: str = Field(min_length=1, max_length=5000)
 
-    user_id: str | None = Field(default=None, max_length=100)
     document_id: str | None = Field(default=None, max_length=100)
     job_description: str | None = Field(default=None, max_length=15000)
     resume_text: str | None = Field(default=None, max_length=20000)
@@ -144,7 +143,6 @@ class ConversationMessageRequest(BaseModel):
         return value
 
     @field_validator(
-        "user_id",
         "document_id",
         "job_description",
         "resume_text"
