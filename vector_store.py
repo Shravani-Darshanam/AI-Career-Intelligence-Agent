@@ -1,16 +1,32 @@
 
+import uuid
+
 import chromadb
 
 from embeddings import generate_embedding
 
 
-# Connect to persistent ChromaDB
+# Connect to persistent ChromaDB.
 client = chromadb.PersistentClient(path="./chroma_db")
 
 collection = client.get_or_create_collection(
     name="career_documents",
     metadata={"hnsw:space": "cosine"}
 )
+
+
+def _generate_chunk_id(
+    user_id: str,
+    document_id: str,
+    index: int
+) -> str:
+    """Generate a deterministic, globally unique chunk ID."""
+
+    unique_key = f"{user_id}:{document_id}:{index}"
+
+    return str(
+        uuid.uuid5(uuid.NAMESPACE_URL, unique_key)
+    )
 
 
 def add_documents(
@@ -39,7 +55,10 @@ def add_documents(
     metadatas = []
 
     for index, chunk in enumerate(valid_chunks):
-        ids.append(f"{document_id}_{index}")
+        ids.append(
+            _generate_chunk_id(user_id, document_id, index)
+        )
+
         embeddings.append(generate_embedding(chunk))
 
         metadatas.append({
@@ -48,7 +67,7 @@ def add_documents(
             "chunk_index": index
         })
 
-    # Replace previous chunks for this document and user.
+    # Replace only this user's previous chunks for this document.
     collection.delete(
         where={
             "$and": [
@@ -85,8 +104,12 @@ def search_documents(
     if not document_id or not document_id.strip():
         raise ValueError("Document ID cannot be empty.")
 
-    if n_results < 1:
-        raise ValueError("n_results must be at least 1.")
+    if (
+        not isinstance(n_results, int)
+        or isinstance(n_results, bool)
+        or n_results < 1
+    ):
+        raise ValueError("n_results must be a positive integer.")
 
     ownership_filter = {
         "$and": [
