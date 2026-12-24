@@ -14,17 +14,18 @@ def answer_with_context(
     document_id: str,
     user_id: str,
     n_results: int = 3
-):
+) -> str:
     """Generate an answer using one user's document chunks."""
 
-    if not question or not question.strip():
-        raise ValueError("Question cannot be empty.")
+    # Validate input types and values.
+    if not isinstance(question, str) or not question.strip():
+        raise ValueError("Question must be a non-empty string.")
 
-    if not document_id or not document_id.strip():
-        raise ValueError("Document ID cannot be empty.")
+    if not isinstance(document_id, str) or not document_id.strip():
+        raise ValueError("Document ID must be a non-empty string.")
 
-    if not user_id or not user_id.strip():
-        raise ValueError("User ID cannot be empty.")
+    if not isinstance(user_id, str) or not user_id.strip():
+        raise ValueError("User ID must be a non-empty string.")
 
     # Retrieve chunks belonging to this user and document.
     retrieved_chunks = search_documents(
