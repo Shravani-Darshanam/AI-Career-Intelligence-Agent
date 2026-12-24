@@ -1,8 +1,10 @@
 
 import sqlite3
 import uuid
+
 from contextlib import contextmanager
 from pathlib import Path
+
 
 DATABASE_PATH = Path(__file__).parent / "users.db"
 
@@ -14,7 +16,6 @@ def get_connection():
     connection.row_factory = sqlite3.Row
 
     try:
-        # SQLite foreign-key enforcement is disabled by default.
         connection.execute("PRAGMA foreign_keys = ON")
 
         yield connection
@@ -32,6 +33,7 @@ def get_connection():
 def initialize_database():
     """Create the required database tables and indexes."""
     with get_connection() as connection:
+
         connection.execute("""
             CREATE TABLE IF NOT EXISTS users (
                 id TEXT PRIMARY KEY,
@@ -57,6 +59,19 @@ def initialize_database():
             ON conversation_ownership(user_id)
         """)
 
+        # Link Google identities to existing CareerIQ users.
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS google_accounts (
+                google_sub TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL UNIQUE,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id)
+                    ON DELETE CASCADE
+            )
+        """)
+
+
+# ---------------- USER OPERATIONS ----------------
 
 def create_user(email: str, hashed_password: str) -> dict:
     """Create a user and return their public information."""
@@ -107,6 +122,78 @@ def get_user_by_id(user_id: str):
         ).fetchone()
 
         return dict(row) if row else None
+
+
+# ---------------- GOOGLE ACCOUNT OPERATIONS ----------------
+
+def get_user_by_google_sub(google_sub: str):
+    """Find a CareerIQ user using Google's unique account ID."""
+    initialize_database()
+
+    with get_connection() as connection:
+        row = connection.execute(
+            """
+            SELECT users.id, users.email, users.created_at
+            FROM users
+            INNER JOIN google_accounts
+                ON users.id = google_accounts.user_id
+            WHERE google_accounts.google_sub = ?
+            """,
+            (google_sub,)
+        ).fetchone()
+
+        return dict(row) if row else None
+
+
+def create_google_user(
+    email: str,
+    hashed_password: str,
+    google_sub: str
+) -> dict:
+    """Create a new CareerIQ user and link their Google identity."""
+    user_id = str(uuid.uuid4())
+
+    with get_connection() as connection:
+        connection.execute(
+            """
+            INSERT INTO users (id, email, hashed_password)
+            VALUES (?, ?, ?)
+            """,
+            (user_id, email, hashed_password)
+        )
+
+        connection.execute(
+            """
+            INSERT INTO google_accounts (google_sub, user_id)
+            VALUES (?, ?)
+            """,
+            (google_sub, user_id)
+        )
+
+        row = connection.execute(
+            """
+            SELECT id, email, created_at
+            FROM users
+            WHERE id = ?
+            """,
+            (user_id,)
+        ).fetchone()
+
+        return dict(row)
+
+
+def link_google_account(user_id: str, google_sub: str):
+    """Link a verified Google identity to an existing CareerIQ user."""
+    initialize_database()
+
+    with get_connection() as connection:
+        connection.execute(
+            """
+            INSERT INTO google_accounts (google_sub, user_id)
+            VALUES (?, ?)
+            """,
+            (google_sub, user_id)
+        )
 
 
 # ---------------- CONVERSATION OWNERSHIP ----------------

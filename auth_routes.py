@@ -1,8 +1,14 @@
 
 import re
+import secrets
 import sqlite3
 
 import jwt
+
+from google.auth.exceptions import GoogleAuthError
+from google.auth.transport.requests import Request as GoogleRequest
+from google.oauth2 import id_token
+
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field, field_validator
@@ -15,12 +21,20 @@ from auth import (
     create_access_token,
     decode_access_token,
 )
-from config import ACCESS_TOKEN_EXPIRE_MINUTES
+
+from config import (
+    ACCESS_TOKEN_EXPIRE_MINUTES,
+    GOOGLE_CLIENT_ID,
+)
+
 from database import (
     initialize_database,
     create_user,
     get_user_by_email,
     get_user_by_id,
+    get_user_by_google_sub,
+    create_google_user,
+    link_google_account,
 )
 
 
@@ -64,6 +78,10 @@ class LoginRequest(BaseModel):
     @classmethod
     def validate_email(cls, value):
         return normalize_and_validate_email(value)
+
+
+class GoogleLoginRequest(BaseModel):
+    credential: str = Field(min_length=1, max_length=8192)
 
 
 # ---------------- AUTHENTICATED USER ----------------
@@ -128,7 +146,7 @@ def register(
         )
 
 
-# ---------------- LOGIN ----------------
+# ---------------- PASSWORD LOGIN ----------------
 
 @router.post("/login")
 @limiter.limit("5/minute")
@@ -148,6 +166,124 @@ def login(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    access_token = create_access_token(user["id"])
+
+    return {
+        "access_token": access_token,
+        "token_type": "bearer",
+        "expires_in": ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+    }
+
+
+# ---------------- GOOGLE LOGIN ----------------
+
+@router.post("/google")
+@limiter.limit("10/minute")
+def google_login(
+    request: Request,
+    payload: GoogleLoginRequest
+):
+    """
+    Verify Google's ID token, find or create the CareerIQ user,
+    and issue a CareerIQ access token.
+    """
+
+    if not GOOGLE_CLIENT_ID:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Google sign-in is not configured.",
+        )
+
+    # Step 1: Verify the credential with Google.
+    try:
+        google_user = id_token.verify_oauth2_token(
+            payload.credential,
+            GoogleRequest(),
+            GOOGLE_CLIENT_ID,
+        )
+
+    except (ValueError, GoogleAuthError):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired Google sign-in credential.",
+        )
+
+    # Step 2: Require a verified email and Google's stable user ID.
+    google_sub = google_user.get("sub")
+    google_email = google_user.get("email")
+    email_verified = google_user.get("email_verified")
+
+    if (
+        not isinstance(google_sub, str)
+        or not google_sub
+        or not isinstance(google_email, str)
+        or email_verified is not True
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Google account email could not be verified.",
+        )
+
+    try:
+        email = normalize_and_validate_email(google_email)
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Google returned an invalid email address.",
+        )
+
+    initialize_database()
+
+    # Step 3: Check whether this Google account already exists.
+    user = get_user_by_google_sub(google_sub)
+
+    if user:
+        access_token = create_access_token(user["id"])
+
+        return {
+            "access_token": access_token,
+            "token_type": "bearer",
+            "expires_in": ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        }
+
+    # Step 4: Check whether a CareerIQ account already uses this email.
+    existing_user = get_user_by_email(email)
+
+    try:
+        if existing_user:
+            # Link only after Google's token and verified email
+            # have been validated above.
+            link_google_account(
+                user_id=existing_user["id"],
+                google_sub=google_sub,
+            )
+
+            user = existing_user
+
+        else:
+            # Google-only users receive a private random password hash.
+            # This value is never returned to the browser.
+            random_password = secrets.token_urlsafe(48)
+            hashed_password = hash_password(random_password)
+
+            user = create_google_user(
+                email=email,
+                hashed_password=hashed_password,
+                google_sub=google_sub,
+            )
+
+    except sqlite3.IntegrityError:
+        # Handle a possible simultaneous sign-in request.
+        user = get_user_by_google_sub(google_sub)
+
+        if not user:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This Google account could not be linked. "
+                       "Please contact support.",
+            )
+
+    # Step 5: Issue the existing CareerIQ JWT.
     access_token = create_access_token(user["id"])
 
     return {
