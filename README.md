@@ -1,336 +1,308 @@
-# 🤖 AI Career Intelligence Agent
+# CareerIQ — AI Career Intelligence Agent
 
-**An AI-powered career assistant for resume intelligence, job analysis, skill gap identification, and personalized career guidance.**
+An AI-powered career intelligence platform for resume analysis, job description analysis, skill gap identification, and personalized career guidance.
 
-AI Career Intelligence Agent is a backend-focused AI application designed to help candidates understand their career profiles, evaluate job opportunities, identify missing skills, and make informed career development decisions.
+CareerIQ combines Generative AI, Retrieval-Augmented Generation (RAG), and agent workflows to help candidates understand their professional profiles and make informed career development decisions.
 
-Built using Python, FastAPI, Google Gemini, LangChain, and ChromaDB, the project combines backend engineering, Generative AI, and Retrieval-Augmented Generation (RAG).
+## Overview
 
----
+CareerIQ is a full-stack AI application with a React frontend and Python FastAPI backend.
 
-## 📌 Table of Contents
+Users can upload resumes, analyze job descriptions, identify skill gaps, interact with an AI career assistant, and manage their conversations through an authenticated workspace.
 
-- [Overview](#-overview)
-- [Problem Statement](#-problem-statement)
-- [Key Features](#-key-features)
-- [How It Works](#-how-it-works)
-- [System Architecture](#-system-architecture)
-- [Technology Stack](#-technology-stack)
-- [Project Structure](#-project-structure)
-- [API Documentation](#-api-documentation)
-- [Installation and Setup](#-installation-and-setup)
-- [RAG Implementation](#-rag-implementation)
-- [Future Enhancements](#-future-enhancements)
-- [Learning Outcomes](#-learning-outcomes)
-- [Author](#-author)
+The application uses Google Gemini for AI-powered analysis and generation, ChromaDB for vector storage, and LangGraph for conversational agent workflows.
 
-## 🎯 Overview
+## Key Features
 
-Finding the right career opportunity involves more than simply applying for jobs. Candidates need to understand their existing skills, interpret job requirements, recognize skill gaps, and continuously improve their profiles.
+### 1. AI Career Assistant
+- AI-powered career-related conversations.
+- LangGraph-based conversational workflow.
+- Conversation history and thread management.
+- Context-aware responses using the RAG pipeline.
 
-AI Career Intelligence Agent aims to simplify this process through AI-powered career analysis and document-grounded question answering.
-
-## ❗ Problem Statement
-
-Job seekers often face challenges such as:
-
-- Understanding whether their resume matches a job description.
-- Identifying technical skills missing from their profile.
-- Knowing which technologies to learn next.
-- Extracting meaningful insights from lengthy career documents.
-- Finding structured guidance for improving their employability.
-
-This project addresses these challenges through an intelligent, AI-powered career assistance platform.
-
-## ✨ Key Features
-
-### 1. Resume Analysis
+### 2. Resume Analyzer
 - Upload PDF resumes.
-- Extract resume content using PyMuPDF.
-- Analyze candidate profiles using Google Gemini.
+- Extract resume text.
+- Analyze technical skills, experience, and profile information.
 - Generate AI-powered resume insights.
 
-### 2. Job Description Analysis
+### 3. Job Analysis
 - Analyze job descriptions.
-- Identify important technical skills and qualifications.
-- Understand role-specific requirements.
+- Identify important skills and qualifications.
+- Generate structured job-related insights.
 
-### 3. Skill Gap Analysis
-- Compare candidate skills with job requirements.
-- Identify matching skills.
-- Highlight missing and partially matching skills.
-- Generate recommendations for skill improvement.
+### 4. Skill Gap Analysis
+- Compare resume skills against job requirements.
+- Identify missing or underrepresented skills.
+- Generate recommendations for skill development.
 
-### 4. AI Question Answering
-- Accept natural-language questions.
-- Generate AI-powered responses using Gemini.
+### 5. Authentication
+- User registration and login.
+- JWT-based authentication.
+- Password hashing.
+- Google Sign-In integration.
 
-### 5. Retrieval-Augmented Generation (RAG)
-- Upload and index PDF resumes.
-- Extract text from PDF documents.
-- Split documents into smaller chunks using LangChain.
-- Generate semantic embeddings using Gemini.
-- Store document embeddings in ChromaDB.
-- Retrieve relevant chunks using semantic similarity search.
-- Generate answers grounded in retrieved resume context.
-- Support document-specific retrieval using unique document IDs.
+### 6. Conversation History
+- View previous conversations.
+- Open saved conversation threads.
+- Delete conversations.
 
-### 6. Agentic AI (Planned)
-- Multi-step career analysis workflows.
-- Tool calling and task orchestration.
-- Stateful workflows using LangGraph.
-- Context-aware career assistance.
+### 7. Settings
+- View account information.
+- View account creation details.
+- Manage the authenticated session through logout.
 
-## 🔄 How It Works
+## Technology Stack
 
-The application currently supports the following workflows:
+| Category | Technology |
+|---|---|
+| Frontend | React 19 |
+| Frontend tooling | Vite |
+| Backend | Python, FastAPI |
+| AI model | Google Gemini |
+| Agent framework | LangGraph |
+| RAG framework | LangChain Core, LangChain Text Splitters |
+| Vector database | ChromaDB |
+| Embeddings | Google Gemini Embeddings |
+| Document processing | PyMuPDF |
+| Application database | SQLite |
+| Agent checkpointing | LangGraph SQLite Checkpointer |
+| Authentication | JWT, pwdlib, Google Authentication |
+| Rate limiting | SlowAPI |
+| API server | Uvicorn |
+| Version control | Git and GitHub |
 
-1. The candidate uploads a resume.
-2. FastAPI receives and validates the PDF.
-3. PyMuPDF extracts text from the document.
-4. LangChain splits the extracted text into smaller chunks.
-5. Gemini generates embeddings for each chunk.
-6. ChromaDB stores the embeddings and associated document metadata.
-7. The candidate submits a question about the resume.
-8. The question is converted into an embedding.
-9. ChromaDB retrieves relevant chunks from the selected document.
-10. Gemini generates an answer using the retrieved context.
-
-## 🏗️ System Architecture
-
-### RAG Architecture
+## System Architecture
 
 ```text
                  USER
                    |
                    v
-             FastAPI Backend
+           React Frontend
+             (CareerIQ)
                    |
                    v
-             Resume Upload
+            FastAPI Backend
+                   |
+          +--------+---------+
+          |        |         |
+          v        v         v
+       Resume     Job     Skill Gap
+      Analysis  Analysis  Analysis
+          |        |         |
+          +--------+---------+
                    |
                    v
-             PDF Validation
+              Gemini API
                    |
                    v
-                PyMuPDF
-             Text Extraction
+            AI-Generated
+               Insights
+
+
+          AI Career Assistant
                    |
                    v
-            LangChain Chunking
+             LangGraph Agent
                    |
-                   v
-            Gemini Embeddings
-                   |
-                   v
-                ChromaDB
-             Vector Storage
-                   |
-                   v
-             Semantic Search
-                   |
-                   v
-          Relevant Resume Chunks
-                   |
-                   v
-             Gemini LLM
-                   |
-                   v
-             Final Answer
+          +--------+---------+
+          |                  |
+          v                  v
+      RAG Pipeline       SQLite
+          |             Checkpointing
+          v
+       ChromaDB
+          |
+          v
+    Relevant Document
+        Context
+          |
+          v
+      Gemini LLM
+          |
+          v
+     AI Response
 ```
 
-### Overall Application Architecture
+## RAG Implementation
+
+CareerIQ implements a Retrieval-Augmented Generation pipeline for document-grounded question answering.
+
+### Document Indexing
 
 ```text
-                  USER
-                    |
-                    v
-              FastAPI Backend
-                    |
-          +---------+----------+
-          |         |          |
-          v         v          v
-       Resume     Job       Skill Gap
-      Analysis  Analysis    Analysis
-          |         |          |
-          +---------+----------+
-                    |
-                    v
-              Gemini API
-                    |
-                    v
-             AI-Generated
-                Insights
-
-          RAG Document Pipeline
-                    |
-                    v
-             PDF Processing
-                    |
-                    v
-              Text Chunking
-                    |
-                    v
-             Gemini Embeddings
-                    |
-                    v
-                ChromaDB
-                    |
-                    v
-             Semantic Retrieval
-                    |
-                    v
-             Gemini Answer
+PDF Resume
+    |
+    v
+PDF Text Extraction
+    |
+    v
+Text Chunking
+    |
+    v
+Gemini Embeddings
+    |
+    v
+ChromaDB Vector Storage
 ```
 
-## 🛠️ Technology Stack
+### Retrieval and Answer Generation
 
-| Category | Technologies |
+```text
+User Question
+    |
+    v
+Generate Query Embedding
+    |
+    v
+Search ChromaDB
+    |
+    v
+Retrieve Relevant Chunks
+    |
+    v
+Prepare Contextual Prompt
+    |
+    v
+Send Context + Question to Gemini
+    |
+    v
+Generate Answer
+```
+
+### RAG Components
+
+| Stage | Implementation |
 |---|---|
-| Programming Language | Python |
-| Backend Framework | FastAPI |
-| AI / LLM | Google Gemini API |
-| Embedding Model | Gemini Embeddings |
-| Document Processing | PyMuPDF |
-| Text Processing | LangChain Text Splitters |
-| Vector Database | ChromaDB |
-| API Server | Uvicorn |
-| Configuration | Python-dotenv |
-| API Testing | Swagger UI |
-| Version Control | Git and GitHub |
+| Document extraction | PyMuPDF |
+| Text splitting | RecursiveCharacterTextSplitter |
+| Embedding generation | Google Gemini |
+| Vector storage | ChromaDB |
+| Semantic retrieval | ChromaDB |
+| Context preparation | Retrieved document chunks |
+| Answer generation | Google Gemini |
 
-### Planned Technologies
+## Agent Workflow
 
-- LangGraph – Agentic AI workflows.
-- MySQL – Persistent application data.
-- React – Frontend development.
-- Docker – Containerization.
-- Cloud hosting – Deployment.
+The AI Career Assistant uses LangGraph to organize its conversational workflow.
 
-## 📁 Project Structure
+The project uses:
+- StateGraph for defining the workflow.
+- Message-based state management.
+- SQLite checkpointing for conversation state persistence.
+- Gemini for AI-generated responses.
+- RAG integration for document-grounded answers.
+
+## Project Structure
 
 ```text
 AI-Career-Intelligence-Agent/
 │
 ├── main.py
+├── agent.py
+├── auth.py
+├── auth_routes.py
+├── config.py
+├── database.py
+├── rate_limiter.py
 │
 ├── chunking.py
 ├── embeddings.py
 ├── vector_store.py
 ├── rag_pipeline.py
 │
-├── .env
-├── .gitignore
+├── job_analysis.py
+├── skill_gap.py
 │
-├── chroma_db/
-├── venv/
-└── rag-venv/
+├── requirements.txt
+├── .gitignore
+├── README.md
+│
+├── tests/
+│
+└── frontend/
+    ├── package.json
+    ├── package-lock.json
+    ├── index.html
+    ├── public/
+    └── src/
+        ├── App.jsx
+        ├── App.css
+        ├── CareerAnalysis.jsx
+        ├── HistoryPage.jsx
+        ├── SettingsPage.jsx
+        └── assets/
 ```
 
-| File / Directory | Purpose |
+### Important Backend Modules
+
+| File | Responsibility |
 |---|---|
-| `main.py` | FastAPI application and REST endpoints |
-| `chunking.py` | Splits documents into smaller text chunks |
-| `embeddings.py` | Generates vector embeddings using Gemini |
-| `vector_store.py` | Stores and retrieves document vectors using ChromaDB |
-| `rag_pipeline.py` | Implements retrieval and context-grounded answer generation |
-| `.env` | Stores API credentials |
-| `chroma_db/` | Local persistent vector database |
+| `main.py` | FastAPI application and API endpoints |
+| `agent.py` | LangGraph conversational agent |
+| `auth.py` | Authentication utilities and JWT handling |
+| `auth_routes.py` | Registration, login, Google authentication, and user information |
+| `database.py` | SQLite database operations |
+| `config.py` | Environment configuration |
+| `rate_limiter.py` | API rate-limiting configuration |
+| `chunking.py` | Splits extracted documents into chunks |
+| `embeddings.py` | Generates document embeddings |
+| `vector_store.py` | ChromaDB storage and retrieval |
+| `rag_pipeline.py` | Retrieval and context-grounded answer generation |
+| `job_analysis.py` | Job description analysis |
+| `skill_gap.py` | Resume-to-job skill gap analysis |
 
-**Note:** Virtual environments, `.env`, and the local ChromaDB database are generated locally and should not be committed to GitHub.
+## API Documentation
 
-## 🔌 API Documentation
+FastAPI provides interactive API documentation through Swagger UI.
 
-The backend currently exposes the following endpoints:
+### Application Endpoints
 
-| Method | Endpoint | Functionality |
+| Method | Endpoint | Description |
 |---|---|---|
 | GET | `/` | Application home |
 | GET | `/health` | Health check |
-| POST | `/upload-resume` | Upload and extract PDF resume content |
-| POST | `/index-resume` | Extract, chunk, embed, and index a PDF resume |
-| POST | `/ask-resume` | Ask questions using indexed resume context |
-| POST | `/ask-ai` | Ask questions using Gemini |
-| POST | `/analyze-resume` | Generate resume analysis |
-| POST | `/analyze-job` | Analyze job descriptions |
-| POST | `/analyze-skill-gap` | Compare resume skills with job requirements |
+| POST | `/conversations` | Create a conversation |
+| POST | `/conversations/{thread_id}/messages` | Add a conversation message |
+| GET | `/conversations` | Retrieve conversations |
+| GET | `/conversations/{thread_id}` | Retrieve a conversation |
+| DELETE | `/conversations/{thread_id}` | Delete a conversation |
+| POST | `/upload-resume` | Upload and extract a resume |
+| POST | `/index-resume` | Index a resume in the vector database |
+| POST | `/ask-resume` | Ask questions about an indexed resume |
+| POST | `/ask-ai` | Ask the AI assistant |
+| POST | `/analyze-resume` | Analyze a resume |
+| POST | `/analyze-job` | Analyze a job description |
+| POST | `/analyze-skill-gap` | Perform skill gap analysis |
 
-### RAG API Usage
+### Authentication Endpoints
 
-**1. Index a resume**
+The authentication router provides:
 
-Endpoint:
+| Method | Route | Description |
+|---|---|---|
+| POST | `/register` | Register a user |
+| POST | `/login` | Authenticate a user |
+| POST | `/google` | Google Sign-In |
+| GET | `/me` | Retrieve authenticated user information |
 
-```http
-POST /index-resume
-```
-
-Content type: `multipart/form-data`
-
-Parameter:
-
-- `file`: PDF resume.
-
-Example successful response:
-
-```json
-{
-  "document_id": "unique-document-id",
-  "filename": "resume.pdf",
-  "total_pages": 1,
-  "chunks_indexed": 6,
-  "message": "Resume indexed successfully in the vector database."
-}
-```
-
-Save the returned `document_id` for subsequent questions.
-
-**2. Ask questions about the resume**
-
-Endpoint:
-
-```http
-POST /ask-resume
-```
-
-Content type: `application/json`
-
-Request:
-
-```json
-{
-  "document_id": "unique-document-id",
-  "question": "What technical skills are mentioned in my resume?"
-}
-```
-
-Example response:
-
-```json
-{
-  "document_id": "unique-document-id",
-  "question": "What technical skills are mentioned in my resume?",
-  "answer": "Based on your resume context, ..."
-}
-```
+The authentication routes are mounted through the application's authentication router.
 
 ### Interactive API Documentation
 
-FastAPI automatically generates Swagger documentation.
-
-After starting the backend, visit:
+After starting the backend, open:
 
 `http://127.0.0.1:8000/docs`
 
-Use the interactive interface to explore and test API endpoints.
-
-## ⚙️ Installation and Setup
+## Installation and Setup
 
 ### Prerequisites
 
-- Python 3.12
+- Python 3.12 (recommended)
+- Node.js and npm
 - Git
 - Google Gemini API key
+- Google OAuth client ID for Google Sign-In
 
 ### 1. Clone the repository
 
@@ -340,7 +312,7 @@ git clone https://github.com/Shravani-Darshanam/AI-Career-Intelligence-Agent.git
 cd AI-Career-Intelligence-Agent
 ```
 
-### 2. Create and activate a virtual environment
+### 2. Create a Python virtual environment
 
 Windows PowerShell:
 
@@ -350,121 +322,143 @@ py -3.12 -m venv rag-venv
 .\rag-venv\Scripts\Activate.ps1
 ```
 
-### 3. Install dependencies
+### 3. Install backend dependencies
 
-```bash
-python -m pip install fastapi uvicorn google-genai python-dotenv pymupdf python-multipart langchain-text-splitters chromadb
+Install the dependencies listed in `requirements.txt`:
+
+```powershell
+python -m pip install -r requirements.txt
 ```
 
-### 4. Configure API credentials
+If the dependency file is incomplete, install the project's direct dependencies before starting the application. Keep `requirements.txt` synchronized with the working environment.
 
-Create a `.env` file in the project root:
+### 4. Configure environment variables
+
+Create a `.env` file in the project root.
 
 ```env
 GEMINI_API_KEY=your_gemini_api_key
+JWT_SECRET_KEY=your_long_random_secret
+GOOGLE_CLIENT_ID=your_google_oauth_client_id
 ```
 
-Obtain an API key through Google AI Studio.
+Replace the placeholders with your own credentials.
 
-**Security:** Never commit `.env` or expose your API key publicly.
+- `GEMINI_API_KEY` is used for Gemini API access.
+- `JWT_SECRET_KEY` is used for signing authentication tokens.
+- `GOOGLE_CLIENT_ID` is used for Google authentication.
 
-### 5. Start the application
+Never commit `.env` or expose API credentials in source code, screenshots, or public repositories.
 
-```bash
+### 5. Start the backend
+
+From the project root, with `rag-venv` activated:
+
+```powershell
 python -m uvicorn main:app --reload
 ```
 
-### 6. Open Swagger UI
+Backend address:
 
-Visit:
+`http://127.0.0.1:8000`
 
-`http://127.0.0.1:8000/docs`
+### 6. Install frontend dependencies
 
-You can now upload a resume, index it, and ask questions about its contents.
+Open a second terminal:
 
-## 🧠 RAG Implementation
+```powershell
+cd frontend
 
-The project implements a complete basic Retrieval-Augmented Generation pipeline.
-
-| Stage | Implementation |
-|---|---|
-| Document Loading | PyMuPDF |
-| Text Splitting | LangChain RecursiveCharacterTextSplitter |
-| Embedding Generation | Gemini Embedding Model |
-| Vector Storage | ChromaDB |
-| Similarity Search | ChromaDB semantic retrieval |
-| Context Preparation | Retrieved document chunks |
-| Answer Generation | Google Gemini |
-
-### Retrieval Workflow
-
-```text
-User Question
-     |
-     v
-Generate Question Embedding
-     |
-     v
-Search ChromaDB
-     |
-     v
-Retrieve Relevant Chunks
-     |
-     v
-Build Contextual Prompt
-     |
-     v
-Send Context + Question to Gemini
-     |
-     v
-Generate Grounded Answer
+npm install
 ```
 
-### Current RAG Capabilities
+### 7. Start the frontend
 
-- PDF resume indexing.
-- Document-specific vector retrieval.
-- Semantic search.
-- Context-grounded question answering.
-- Unique document identifiers.
-- Basic protection against unsupported claims through prompt instructions.
+```powershell
+npm run dev
+```
 
-The RAG pipeline has been tested successfully through Swagger UI using an uploaded PDF resume, including a question about skills not mentioned in the document.
+Open the local Vite URL displayed in the terminal. The default address is:
 
-## 🚀 Future Enhancements
+`http://localhost:5173/`
 
-- LangGraph integration for multi-step agentic workflows.
-- MySQL integration for persistent user and document metadata.
-- React frontend for an interactive user experience.
-- Multi-user document management and authentication.
-- Improved retrieval using metadata filtering and reranking.
+### 8. Build the frontend
+
+To verify the production frontend build:
+
+```powershell
+npm run build
+```
+
+## Database and Local Storage
+
+CareerIQ uses SQLite for application data and LangGraph checkpoint persistence.
+
+ChromaDB stores document embeddings for semantic retrieval.
+
+These databases and their local storage directories are generated during application use. They should not be committed to the public repository.
+
+## Security Considerations
+
+- API credentials are loaded through environment variables.
+- Authentication uses JWT.
+- Passwords are handled through password-hashing utilities.
+- Authentication endpoints include rate-limiting protection.
+- Local database files and environment files should remain outside version control.
+
+Do not upload confidential personal documents or real user data to a public repository.
+
+## Verification
+
+The project has undergone local development checks, including:
+
+- Python module compilation.
+- Backend startup.
+- Frontend development startup.
+- Frontend production build.
+- Resume analysis workflow.
+- Job analysis workflow.
+- Skill gap analysis workflow.
+- Workspace page rendering.
+
+These checks describe local development verification, not an independent production security audit or deployment certification.
+
+## Future Enhancements
+
+Potential improvements include:
+
+- More advanced RAG retrieval and reranking.
 - Source references in generated answers.
-- Job-specific resume matching and recommendations.
+- Improved multi-user document isolation.
+- Expanded automated testing.
+- Better evaluation of AI-generated career recommendations.
 - Docker-based deployment.
-- Cloud deployment.
+- Cloud deployment and production monitoring.
 
-## 📚 Learning Outcomes
+## Learning Outcomes
 
-Through this project, I am exploring and implementing:
+This project provides practical experience with:
 
-- REST API development using FastAPI.
-- PDF processing and document extraction.
-- Generative AI integration using Google Gemini.
-- Text chunking and semantic embeddings.
-- Vector databases and similarity search.
-- Retrieval-Augmented Generation (RAG).
-- Backend application architecture.
-- API testing using Swagger UI.
-- Git and GitHub version control.
+- Full-stack application development.
+- REST API design using FastAPI.
+- React frontend development.
+- Generative AI integration.
+- Retrieval-Augmented Generation.
+- Text chunking and vector embeddings.
+- ChromaDB and semantic search.
+- LangGraph agent workflows.
+- SQLite database operations.
+- JWT authentication and Google Sign-In.
+- API testing and Git-based version control.
 
-## 👩‍💻 Author
+## Author
 
 **Shravani Darshanam**
 
-B.Tech Electronics and Communication Engineering
+B.Tech — Electronics and Communication Engineering
 
 GitHub: [Shravani-Darshanam](https://github.com/Shravani-Darshanam)
 
 ---
 
-⭐ If you find this project interesting, feel free to explore the repository and follow its development.
+*CareerIQ — Turning career information into actionable insights.*
