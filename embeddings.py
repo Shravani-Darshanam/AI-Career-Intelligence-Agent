@@ -8,11 +8,11 @@ from config import GEMINI_API_KEY
 client = genai.Client(api_key=GEMINI_API_KEY)
 
 
-def generate_embedding(text: str):
+def generate_embedding(text: str) -> list[float]:
     """Convert text into a numerical embedding vector."""
 
-    if not text or not text.strip():
-        raise ValueError("Input text cannot be empty.")
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("Input text must be a non-empty string.")
 
     response = client.models.embed_content(
         model="gemini-embedding-2",
@@ -22,11 +22,15 @@ def generate_embedding(text: str):
     if not response.embeddings:
         raise RuntimeError("Gemini returned no embeddings.")
 
-    return response.embeddings[0].values
+    values = response.embeddings[0].values
+
+    if values is None or len(values) == 0:
+        raise RuntimeError("Gemini returned no usable values.")
+
+    return values
 
 
 if __name__ == "__main__":
-
     sample_text = "I know Java, Spring Boot and MySQL."
 
     embedding = generate_embedding(sample_text)
