@@ -1,32 +1,46 @@
 # CareerIQ — AI Career Intelligence Agent
 
-An AI-powered career intelligence platform for resume analysis, job description analysis, skill gap identification, and personalized career guidance.
+An AI-powered career intelligence platform that helps candidates analyze resumes, understand job requirements, identify skill gaps, and receive personalized career guidance.
 
-CareerIQ combines Generative AI, Retrieval-Augmented Generation (RAG), and agent workflows to help candidates understand their professional profiles and make informed career development decisions.
+CareerIQ combines Generative AI, Retrieval-Augmented Generation (RAG), and conversational agent workflows to turn career information into actionable insights.
+
+## Live Application
+
+- **Frontend:** [CareerIQ](https://ai-career-intelligence-agent-three.vercel.app)
+- **Backend API:** [FastAPI Backend](https://careeriq-backend-7ca0.onrender.com)
+- **Interactive API Documentation:** [Swagger UI](https://careeriq-backend-7ca0.onrender.com/docs)
+
+*Note: The backend uses a free hosting instance and may take some time to respond after inactivity.*
 
 ## Overview
 
-CareerIQ is a full-stack AI application with a React frontend and Python FastAPI backend.
+CareerIQ is a full-stack AI application built with React and FastAPI.
 
-Users can upload resumes, analyze job descriptions, identify skill gaps, interact with an AI career assistant, and manage their conversations through an authenticated workspace.
+Users can:
+- Upload and analyze PDF resumes.
+- Analyze job descriptions.
+- Identify skill gaps between their resumes and target roles.
+- Ask questions about their resumes.
+- Interact with an AI career assistant.
+- Manage conversation history through an authenticated workspace.
 
-The application uses Google Gemini for AI-powered analysis and generation, ChromaDB for vector storage, and LangGraph for conversational agent workflows.
+Google Gemini powers AI generation, ChromaDB provides vector storage, and LangGraph organizes conversational workflows.
 
 ## Key Features
 
 ### 1. AI Career Assistant
 - AI-powered career-related conversations.
 - LangGraph-based conversational workflow.
-- Conversation history and thread management.
 - Context-aware responses using the RAG pipeline.
+- Conversation history and thread management.
 
 ### 2. Resume Analyzer
-- Upload PDF resumes.
-- Extract resume text.
-- Analyze technical skills, experience, and profile information.
-- Generate AI-powered resume insights.
+- PDF resume upload.
+- Resume text extraction using PyMuPDF.
+- AI-powered resume analysis.
+- Insights into skills and professional experience.
 
-### 3. Job Analysis
+### 3. Job Description Analysis
 - Analyze job descriptions.
 - Identify important skills and qualifications.
 - Generate structured job-related insights.
@@ -42,15 +56,16 @@ The application uses Google Gemini for AI-powered analysis and generation, Chrom
 - Password hashing.
 - Google Sign-In integration.
 
-### 6. Conversation History
+### 6. Conversation Management
 - View previous conversations.
-- Open saved conversation threads.
+- Retrieve saved conversation threads.
 - Delete conversations.
+- Persist conversational state using SQLite checkpointing.
 
-### 7. Settings
+### 7. Account Settings
 - View account information.
 - View account creation details.
-- Manage the authenticated session through logout.
+- Log out of the authenticated session.
 
 ## Technology Stack
 
@@ -61,72 +76,72 @@ The application uses Google Gemini for AI-powered analysis and generation, Chrom
 | Backend | Python, FastAPI |
 | AI model | Google Gemini |
 | Agent framework | LangGraph |
-| RAG framework | LangChain Core, LangChain Text Splitters |
+| RAG components | LangChain Core, LangChain Text Splitters |
 | Vector database | ChromaDB |
 | Embeddings | Google Gemini Embeddings |
-| Document processing | PyMuPDF |
+| PDF processing | PyMuPDF |
 | Application database | SQLite |
 | Agent checkpointing | LangGraph SQLite Checkpointer |
 | Authentication | JWT, pwdlib, Google Authentication |
 | Rate limiting | SlowAPI |
 | API server | Uvicorn |
 | Version control | Git and GitHub |
+| Frontend hosting | Vercel |
+| Backend hosting | Render |
 
 ## System Architecture
 
 ```text
-                 USER
-                   |
-                   v
-           React Frontend
-             (CareerIQ)
-                   |
-                   v
-            FastAPI Backend
-                   |
-          +--------+---------+
-          |        |         |
-          v        v         v
-       Resume     Job     Skill Gap
-      Analysis  Analysis  Analysis
-          |        |         |
-          +--------+---------+
-                   |
-                   v
-              Gemini API
-                   |
-                   v
-            AI-Generated
-               Insights
+                       USER
+                         |
+                         v
+                  React Frontend
+                      (Vite)
+                         |
+                         v
+                  FastAPI Backend
+                         |
+              +----------+----------+
+              |          |          |
+              v          v          v
+           Resume       Job      Skill Gap
+          Analysis    Analysis    Analysis
+              |          |          |
+              +----------+----------+
+                         |
+                         v
+                     Gemini API
+                         |
+                         v
+                     AI Insights
 
 
-          AI Career Assistant
-                   |
-                   v
-             LangGraph Agent
-                   |
-          +--------+---------+
-          |                  |
-          v                  v
-      RAG Pipeline       SQLite
-          |             Checkpointing
-          v
-       ChromaDB
-          |
-          v
-    Relevant Document
-        Context
-          |
-          v
-      Gemini LLM
-          |
-          v
-     AI Response
+              AI Career Assistant
+                         |
+                         v
+                   LangGraph Agent
+                         |
+              +----------+----------+
+              |                     |
+              v                     v
+          RAG Pipeline          SQLite
+              |               Checkpointing
+              v
+           ChromaDB
+              |
+              v
+        Relevant Context
+              |
+              v
+           Gemini LLM
+              |
+              v
+          AI Response
 ```
 
-## RAG Implementation
+## Retrieval-Augmented Generation (RAG)
 
-CareerIQ implements a Retrieval-Augmented Generation pipeline for document-grounded question answering.
+CareerIQ uses a RAG pipeline to retrieve relevant document information before generating answers.
 
 ### Document Indexing
 
@@ -186,52 +201,58 @@ Generate Answer
 
 The AI Career Assistant uses LangGraph to organize its conversational workflow.
 
-The project uses:
-- StateGraph for defining the workflow.
-- Message-based state management.
-- SQLite checkpointing for conversation state persistence.
-- Gemini for AI-generated responses.
-- RAG integration for document-grounded answers.
+Key components include:
+
+- **StateGraph:** Defines the agent workflow.
+- **Message-based state:** Maintains conversational messages.
+- **SQLite checkpointing:** Persists conversation state.
+- **Gemini:** Generates AI responses.
+- **RAG integration:** Supplies retrieved document context for relevant questions.
 
 ## Project Structure
 
 ```text
 AI-Career-Intelligence-Agent/
-│
-├── main.py
-├── agent.py
-├── auth.py
-├── auth_routes.py
-├── config.py
-├── database.py
-├── rate_limiter.py
-│
-├── chunking.py
-├── embeddings.py
-├── vector_store.py
-├── rag_pipeline.py
-│
-├── job_analysis.py
-├── skill_gap.py
-│
-├── requirements.txt
-├── .gitignore
-├── README.md
-│
-├── tests/
-│
-└── frontend/
-    ├── package.json
-    ├── package-lock.json
-    ├── index.html
-    ├── public/
-    └── src/
-        ├── App.jsx
-        ├── App.css
-        ├── CareerAnalysis.jsx
-        ├── HistoryPage.jsx
-        ├── SettingsPage.jsx
-        └── assets/
+|
+|-- .github/
+|-- tests/
+|
+|-- main.py
+|-- agent.py
+|-- auth.py
+|-- auth_routes.py
+|-- config.py
+|-- database.py
+|-- rate_limiter.py
+|
+|-- chunking.py
+|-- embeddings.py
+|-- vector_store.py
+|-- rag_pipeline.py
+|
+|-- job_analysis.py
+|-- skill_gap.py
+|
+|-- requirements.txt
+|-- .gitignore
+|-- README.md
+|
+|-- frontend/
+    |
+    |-- package.json
+    |-- package-lock.json
+    |-- index.html
+    |
+    |-- src/
+        |-- App.jsx
+        |-- App.css
+        |-- index.css
+        |-- main.jsx
+        |-- CareerAnalysis.jsx
+        |-- GoogleSignInButton.jsx
+        |-- HistoryPage.jsx
+        |-- SettingsPage.jsx
+        |-- assets/
 ```
 
 ### Important Backend Modules
@@ -243,7 +264,7 @@ AI-Career-Intelligence-Agent/
 | `auth.py` | Authentication utilities and JWT handling |
 | `auth_routes.py` | Registration, login, Google authentication, and user information |
 | `database.py` | SQLite database operations |
-| `config.py` | Environment configuration |
+| `config.py` | Environment configuration and validation |
 | `rate_limiter.py` | API rate-limiting configuration |
 | `chunking.py` | Splits extracted documents into chunks |
 | `embeddings.py` | Generates document embeddings |
@@ -277,34 +298,26 @@ FastAPI provides interactive API documentation through Swagger UI.
 
 ### Authentication Endpoints
 
-The authentication router provides:
-
-| Method | Route | Description |
+| Method | Endpoint | Description |
 |---|---|---|
-| POST | `/register` | Register a user |
-| POST | `/login` | Authenticate a user |
-| POST | `/google` | Google Sign-In |
-| GET | `/me` | Retrieve authenticated user information |
+| POST | `/auth/register` | Register a user |
+| POST | `/auth/login` | Authenticate a user |
+| POST | `/auth/google` | Google Sign-In |
+| GET | `/auth/me` | Retrieve authenticated user information |
 
-The authentication routes are mounted through the application's authentication router.
-
-### Interactive API Documentation
-
-After starting the backend, open:
-
-`http://127.0.0.1:8000/docs`
+**Swagger UI:** [Open API Documentation](https://careeriq-backend-7ca0.onrender.com/docs)
 
 ## Installation and Setup
 
 ### Prerequisites
 
-- Python 3.12 (recommended)
-- Node.js and npm
-- Git
-- Google Gemini API key
-- Google OAuth client ID for Google Sign-In
+- Python 3.12 or a compatible version.
+- Node.js and npm.
+- Git.
+- Google Gemini API key.
+- Google OAuth Client ID for Google Sign-In.
 
-### 1. Clone the repository
+### 1. Clone the Repository
 
 ```bash
 git clone https://github.com/Shravani-Darshanam/AI-Career-Intelligence-Agent.git
@@ -312,7 +325,7 @@ git clone https://github.com/Shravani-Darshanam/AI-Career-Intelligence-Agent.git
 cd AI-Career-Intelligence-Agent
 ```
 
-### 2. Create a Python virtual environment
+### 2. Create a Python Virtual Environment
 
 Windows PowerShell:
 
@@ -322,19 +335,15 @@ py -3.12 -m venv rag-venv
 .\rag-venv\Scripts\Activate.ps1
 ```
 
-### 3. Install backend dependencies
-
-Install the dependencies listed in `requirements.txt`:
+### 3. Install Backend Dependencies
 
 ```powershell
 python -m pip install -r requirements.txt
 ```
 
-If the dependency file is incomplete, install the project's direct dependencies before starting the application. Keep `requirements.txt` synchronized with the working environment.
+### 4. Configure Environment Variables
 
-### 4. Configure environment variables
-
-Create a `.env` file in the project root.
+Create a `.env` file in the project root:
 
 ```env
 GEMINI_API_KEY=your_gemini_api_key
@@ -344,15 +353,22 @@ GOOGLE_CLIENT_ID=your_google_oauth_client_id
 
 Replace the placeholders with your own credentials.
 
-- `GEMINI_API_KEY` is used for Gemini API access.
-- `JWT_SECRET_KEY` is used for signing authentication tokens.
-- `GOOGLE_CLIENT_ID` is used for Google authentication.
+| Variable | Purpose |
+|---|---|
+| `GEMINI_API_KEY` | Google Gemini API access |
+| `JWT_SECRET_KEY` | JWT signing secret; must be at least 32 bytes |
+| `GOOGLE_CLIENT_ID` | Google authentication |
 
-Never commit `.env` or expose API credentials in source code, screenshots, or public repositories.
+For the deployed frontend, configure the appropriate Vite variables in the hosting environment:
 
-### 5. Start the backend
+- `VITE_API_BASE_URL`
+- `VITE_GOOGLE_CLIENT_ID`
 
-From the project root, with `rag-venv` activated:
+Never commit `.env` files or expose API credentials in source code or public repositories.
+
+### 5. Start the Backend
+
+From the project root:
 
 ```powershell
 python -m uvicorn main:app --reload
@@ -362,9 +378,9 @@ Backend address:
 
 `http://127.0.0.1:8000`
 
-### 6. Install frontend dependencies
+### 6. Install Frontend Dependencies
 
-Open a second terminal:
+Open another terminal:
 
 ```powershell
 cd frontend
@@ -372,31 +388,30 @@ cd frontend
 npm install
 ```
 
-### 7. Start the frontend
+### 7. Start the Frontend
 
 ```powershell
 npm run dev
 ```
 
-Open the local Vite URL displayed in the terminal. The default address is:
+Open the local Vite URL displayed in the terminal. The default is:
 
 `http://localhost:5173/`
 
-### 8. Build the frontend
-
-To verify the production frontend build:
+### 8. Build the Frontend
 
 ```powershell
 npm run build
 ```
 
-## Database and Local Storage
+## Database and Storage
 
-CareerIQ uses SQLite for application data and LangGraph checkpoint persistence.
+CareerIQ uses:
 
-ChromaDB stores document embeddings for semantic retrieval.
+- **SQLite:** Application data and LangGraph checkpoint persistence.
+- **ChromaDB:** Vector embeddings and semantic document retrieval.
 
-These databases and their local storage directories are generated during application use. They should not be committed to the public repository.
+Database files and generated vector-storage directories are created during application use. They should remain outside version control.
 
 ## Security Considerations
 
@@ -404,43 +419,28 @@ These databases and their local storage directories are generated during applica
 - Authentication uses JWT.
 - Passwords are handled through password-hashing utilities.
 - Authentication endpoints include rate-limiting protection.
-- Local database files and environment files should remain outside version control.
+- Environment files and local database files are excluded from version control.
 
 Do not upload confidential personal documents or real user data to a public repository.
-
-## Verification
-
-The project has undergone local development checks, including:
-
-- Python module compilation.
-- Backend startup.
-- Frontend development startup.
-- Frontend production build.
-- Resume analysis workflow.
-- Job analysis workflow.
-- Skill gap analysis workflow.
-- Workspace page rendering.
-
-These checks describe local development verification, not an independent production security audit or deployment certification.
 
 ## Future Enhancements
 
 Potential improvements include:
 
-- More advanced RAG retrieval and reranking.
+- Advanced RAG retrieval and reranking.
 - Source references in generated answers.
 - Improved multi-user document isolation.
 - Expanded automated testing.
-- Better evaluation of AI-generated career recommendations.
+- Evaluation of AI-generated career recommendations.
 - Docker-based deployment.
-- Cloud deployment and production monitoring.
+- Improved monitoring and observability.
 
 ## Learning Outcomes
 
-This project provides practical experience with:
+Building CareerIQ provided practical experience with:
 
 - Full-stack application development.
-- REST API design using FastAPI.
+- REST API development using FastAPI.
 - React frontend development.
 - Generative AI integration.
 - Retrieval-Augmented Generation.
@@ -449,7 +449,8 @@ This project provides practical experience with:
 - LangGraph agent workflows.
 - SQLite database operations.
 - JWT authentication and Google Sign-In.
-- API testing and Git-based version control.
+- Deployment using Vercel and Render.
+- Git and GitHub version control.
 
 ## Author
 
